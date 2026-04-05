@@ -1457,9 +1457,28 @@ exports.deleteVirtualDevice = function(id, ownerId) {
   const targetDevice = getVirtualDeviceByScopedId(id, ownerId);
   if (!targetDevice) return false;
 
-  const scopedKey = buildScopedDeviceKey(targetDevice.ownerId, targetDevice.id);
-  delete virtualDevices[scopedKey];
-  delete pendingActions[scopedKey];
-  delete pendingPollActivity[scopedKey];
+  const normalizedTargetOwnerId = normalizeOwnerId(targetDevice.ownerId);
+  const aliasesToDelete = Object.entries(virtualDevices)
+    .filter(([, device]) => {
+      if (!device || device.id !== targetDevice.id) {
+        return false;
+      }
+
+      const candidateOwnerId = normalizeOwnerId(device.ownerId);
+      if (!normalizedTargetOwnerId) {
+        return true;
+      }
+
+      return candidateOwnerId === normalizedTargetOwnerId || !candidateOwnerId;
+    })
+    .map(([key]) => key);
+
+  aliasesToDelete.forEach((scopedKey) => {
+    delete virtualDevices[scopedKey];
+    delete pendingActions[scopedKey];
+    delete pendingPollActivity[scopedKey];
+    delete pendingConfirmations[scopedKey];
+  });
+
   return true;
 };
