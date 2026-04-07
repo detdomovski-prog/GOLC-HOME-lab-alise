@@ -1,6 +1,6 @@
 {
   "name": "golc-oauth-backend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Яндекс OAuth + Smart Home API для GOLC HOME",
   "main": "server.js",
   "scripts": {

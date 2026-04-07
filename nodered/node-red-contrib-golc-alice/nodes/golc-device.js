@@ -61,6 +61,7 @@ module.exports = function (RED) {
   function AliceDeviceNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
+    const profile = RED.nodes.getNode(config.deviceProfile);
 
     node.backendUrl = (config.backendUrl || 'http://localhost:3000').replace(/\/$/, '');
     node.internalToken = config.internalToken || 'local-internal-token';
@@ -76,15 +77,43 @@ module.exports = function (RED) {
     node.withHumidity = asBoolean(config.withHumidity, false);
     node.withOpenSensor = asBoolean(config.withOpenSensor, false);
 
+    function getBackendConfig() {
+      const credentials = (profile && profile.credentials) || {};
+      return {
+        url: String(credentials.backendUrl || node.backendUrl || 'http://localhost:3000').replace(/\/$/, ''),
+        token: String(credentials.internalToken || node.internalToken || 'local-internal-token')
+      };
+    }
+
+    function getProfileDeviceId() {
+      if (!profile) return '';
+      if (typeof profile.getDeviceId === 'function') {
+        return profile.getDeviceId();
+      }
+      const room = (profile.deviceRoom || 'room').toLowerCase().replace(/\s+/g, '_');
+      const name = (profile.deviceName || 'device').toLowerCase().replace(/\s+/g, '_');
+      return `${room}_${name}`;
+    }
+
+    function resolveDeviceId(msg) {
+      return (msg.deviceId || node.deviceId || getProfileDeviceId() || '').trim();
+    }
+
+    function resolveDeviceName(msg, deviceId) {
+      return String(msg.deviceName || node.deviceName || (profile && profile.deviceName) || deviceId || '').trim();
+    }
+
     async function handleRegister(msg) {
-      const deviceId = (msg.deviceId || node.deviceId || '').trim();
+      const deviceId = resolveDeviceId(msg);
       if (!deviceId) {
         throw new Error('deviceId is required for register mode');
       }
 
+      const backend = getBackendConfig();
+
       const baseDevice = {
         id: deviceId,
-        name: (msg.deviceName || node.deviceName || deviceId).trim(),
+        name: resolveDeviceName(msg, deviceId),
         type: node.deviceType,
         status_info: { reportable: true },
         capabilities: [],
@@ -139,11 +168,11 @@ module.exports = function (RED) {
         },
       };
 
-      const url = `${node.backendUrl}/internal/registry/devices`;
+      const url = `${backend.url}/internal/registry/devices`;
       const response = await requestJson(
         'POST',
         url,
-        { 'X-Internal-Token': node.internalToken },
+        { 'X-Internal-Token': backend.token },
         { devices: [merged] }
       );
 
@@ -153,21 +182,23 @@ module.exports = function (RED) {
     }
 
     async function handleStateUpdate(msg) {
-      const id = (msg.deviceId || node.deviceId || '').trim();
+      const id = resolveDeviceId(msg);
       if (!id) {
         throw new Error('deviceId is required for state mode');
       }
+
+      const backend = getBackendConfig();
 
       const state = (msg.state && typeof msg.state === 'object') ? msg.state : (msg.payload && typeof msg.payload === 'object' ? msg.payload : null);
       if (!state) {
         throw new Error('msg.state or msg.payload object is required for state mode');
       }
 
-      const url = `${node.backendUrl}/internal/devices/${encodeURIComponent(id)}/state`;
+      const url = `${backend.url}/internal/devices/${encodeURIComponent(id)}/state`;
       const response = await requestJson(
         'POST',
         url,
-        { 'X-Internal-Token': node.internalToken },
+        { 'X-Internal-Token': backend.token },
         { state }
       );
 

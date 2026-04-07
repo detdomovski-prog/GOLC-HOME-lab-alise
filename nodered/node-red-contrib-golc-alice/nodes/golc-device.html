@@ -4,6 +4,7 @@
     color: '#6ab7ff',
     defaults: {
       name: { value: '' },
+      deviceProfile: { value: '', type: 'device-profile-golc' },
       backendUrl: { value: 'http://localhost:3000', required: true },
       internalToken: { value: 'local-internal-token', required: true },
       mode: { value: 'register', required: true },
@@ -127,6 +128,10 @@
     <input type="text" id="node-input-name" placeholder="golc-virtual-device" />
   </div>
   <div class="form-row">
+    <label for="node-input-deviceProfile"><i class="fa fa-microchip"></i> Device Profile</label>
+    <input type="text" id="node-input-deviceProfile" />
+  </div>
+  <div class="form-row">
     <label for="node-input-backendUrl">Backend URL</label>
     <input type="text" id="node-input-backendUrl" placeholder="http://localhost:3000" />
   </div>
@@ -185,10 +190,14 @@
   <div class="form-tips alice-register-only">
     Choose a preset to auto-fill the device type and capabilities. In <code>state</code> mode only <code>Device ID</code> is required.
   </div>
+  <div class="form-tips">
+    If <code>Device Profile</code> is selected, the node can reuse its saved backend settings and device identity instead of re-entering them manually.
+  </div>
 </script>
 
 <script type="text/html" data-help-name="golchomelab-virtual-device">
   <p>DIY node for GOLC Alice backend.</p>
   <p><b>register</b>: creates/updates virtual device in backend.</p>
   <p><b>state</b>: updates device state from <code>msg.state</code> or <code>msg.payload</code>.</p>
+  <p><b>Device Profile</b> is optional. When selected, backend URL, internal token and default device ID can be reused from <code>device-profile-golc</code>.</p>
 </script>

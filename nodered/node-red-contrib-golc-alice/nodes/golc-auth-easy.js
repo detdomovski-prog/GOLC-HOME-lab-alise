@@ -7,6 +7,7 @@ const EASY_CLIENT_ID = 'golc.daniar2017';
 const EASY_SCOPE = '';
 const DEVICE_ENDPOINT = 'https://oauth.yandex.ru/device/code';
 const TOKEN_ENDPOINT = 'https://oauth.yandex.ru/token';
+const DEFAULT_BACKEND_URL = 'https://alice.golchomelab.kz';
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -80,9 +81,9 @@ function cleanupFlows() {
   }
 }
 
-async function requestDeviceCode() {
+async function requestDeviceCode(clientId) {
   const params = new URLSearchParams();
-  params.set('client_id', EASY_CLIENT_ID);
+  params.set('client_id', String(clientId || '').trim() || EASY_CLIENT_ID);
   if (EASY_SCOPE) params.set('scope', EASY_SCOPE);
 
   const response = await requestJson(
@@ -164,16 +165,119 @@ async function fetchYandexUserInfo(accessToken) {
   return response.body || {};
 }
 
+function normalizeBackendUrl(input) {
+  return String(input || '').trim().replace(/\/$/, '') || DEFAULT_BACKEND_URL;
+}
+
+function buildInternalHeaders(token) {
+  const normalizedToken = String(token || '').trim();
+  if (!normalizedToken) {
+    return {};
+  }
+
+  return {
+    Authorization: `Bearer ${normalizedToken}`,
+    'X-Internal-Token': normalizedToken
+  };
+}
+
+async function requestBackendAuthUrl(backendUrl, backendAuthToken, state) {
+  const response = await requestJson(
+    'GET',
+    `${normalizeBackendUrl(backendUrl)}/api/yandex/auth-url?state=${encodeURIComponent(state)}`,
+    buildInternalHeaders(backendAuthToken),
+    null,
+    10000
+  );
+
+  if (response.statusCode >= 400 || !response.body || !response.body.ok || !response.body.auth_url) {
+    const errorText = response.body && response.body.error ? response.body.error : `HTTP ${response.statusCode}`;
+    throw new Error(`Не удалось получить код: ${errorText}`);
+  }
+
+  return response.body;
+}
+
+async function exchangeCodeViaBackend(backendUrl, backendAuthToken, code, state) {
+  const response = await requestJson(
+    'POST',
+    `${normalizeBackendUrl(backendUrl)}/api/yandex/exchange-code`,
+    {
+      'Content-Type': 'application/json',
+      ...buildInternalHeaders(backendAuthToken)
+    },
+    { code, state },
+    10000
+  );
+
+  if (response.statusCode >= 400 || !response.body || !response.body.ok || !response.body.access_token) {
+    const errorText = response.body && response.body.error ? response.body.error : `HTTP ${response.statusCode}`;
+    throw new Error(`Не удалось завершить авторизацию: ${errorText}`);
+  }
+
+  return response.body;
+}
+
+async function fetchLatestBackendLink(backendUrl, backendAuthToken, state) {
+  const query = state ? `?state=${encodeURIComponent(state)}` : '';
+  const response = await requestJson(
+    'GET',
+    `${normalizeBackendUrl(backendUrl)}/api/yandex/latest-link${query}`,
+    buildInternalHeaders(backendAuthToken),
+    null,
+    10000
+  );
+
+  if (response.statusCode >= 400 || !response.body || !response.body.ok || !response.body.access_token) {
+    const errorText = response.body && response.body.error ? response.body.error : `HTTP ${response.statusCode}`;
+    throw new Error(`Не удалось получить сохранённую авторизацию: ${errorText}`);
+  }
+
+  return response.body;
+}
+
 module.exports = function (RED) {
   const adminWritePermission = (RED.auth && RED.auth.needsPermission)
     ? RED.auth.needsPermission('flows.write')
     : function (_req, _res, next) { next(); };
 
-  RED.httpAdmin.post('/golchomelab/auth/easy/start', adminWritePermission, async (_req, res) => {
+  RED.httpAdmin.post('/golchomelab/auth/easy/start', adminWritePermission, async (req, res) => {
     try {
       cleanupFlows();
 
-      const codeData = await requestDeviceCode();
+      const clientId = String((req.body && req.body.clientId) || '').trim();
+      const backendUrl = normalizeBackendUrl(req.body && req.body.backendUrl);
+      const backendAuthToken = String((req.body && (req.body.backendAuthToken || req.body.internalToken)) || '').trim();
+
+      if (!clientId) {
+        const state = crypto.randomBytes(12).toString('hex');
+        const authData = await requestBackendAuthUrl(backendUrl, backendAuthToken, state);
+        const flowId = crypto.randomBytes(12).toString('hex');
+
+        deviceFlows.set(flowId, {
+          flowId,
+          mode: 'backend-code',
+          backendUrl,
+          backendAuthToken,
+          state,
+          createdAt: Date.now()
+        });
+
+        res.json({
+          ok: true,
+          flowId,
+          user_code: '',
+          verification_url: authData.auth_url,
+          verification_url_with_code: authData.auth_url,
+          expires_in: 0,
+          mode: 'backend-code',
+          hint: 'Открой Яндекс, авторизуйся и затем нажми Submit. Код можно не вставлять.'
+        });
+        return;
+      }
+
+      const resolvedClientId = clientId || EASY_CLIENT_ID;
+      const codeData = await requestDeviceCode(resolvedClientId);
       const flowId = crypto.randomBytes(12).toString('hex');
 
       const verificationUrl = codeData.verification_url || 'https://oauth.yandex.ru/device';
@@ -181,7 +285,8 @@ module.exports = function (RED) {
 
       deviceFlows.set(flowId, {
         flowId,
-        clientId: EASY_CLIENT_ID,
+        mode: 'device-code',
+        clientId: resolvedClientId,
         device_code: codeData.device_code,
         user_code: codeData.user_code,
         intervalMs: Math.max(Number(codeData.interval) || 5, 3) * 1000,
@@ -194,7 +299,8 @@ module.exports = function (RED) {
         user_code: codeData.user_code,
         verification_url: verificationUrl,
         verification_url_with_code: verificationUrlWithCode,
-        expires_in: codeData.expires_in || 0
+        expires_in: codeData.expires_in || 0,
+        mode: 'device-code'
       });
     } catch (error) {
       res.status(400).json({ ok: false, error: error.message || 'Ошибка запуска авторизации' });
@@ -210,6 +316,26 @@ module.exports = function (RED) {
       }
 
       const flow = deviceFlows.get(flowId);
+
+      if (flow.mode === 'backend-code') {
+        const code = String((req.body && req.body.code) || '').trim();
+        const linkData = code
+          ? await exchangeCodeViaBackend(flow.backendUrl, flow.backendAuthToken, code, flow.state)
+          : await fetchLatestBackendLink(flow.backendUrl, flow.backendAuthToken, flow.state);
+
+        deviceFlows.delete(flowId);
+
+        res.json({
+          ok: true,
+          id: linkData.user_id || (linkData.profile && (linkData.profile.id || linkData.profile.uid)) || '',
+          email: (linkData.profile && linkData.profile.default_email) || (linkData.profile && linkData.profile.email) || '',
+          access_token: linkData.access_token || '',
+          refresh_token: linkData.refresh_token || '',
+          expires_in: linkData.expires_in || 0
+        });
+        return;
+      }
+
       const tokenData = await waitForToken(flow, 120000);
       const profile = await fetchYandexUserInfo(tokenData.access_token);
       deviceFlows.delete(flowId);

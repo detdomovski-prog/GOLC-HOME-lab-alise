@@ -1,0 +1,251 @@
+<script type="text/javascript">
+  RED.nodes.registerType('user-profile-golc', {
+    category: 'config',
+    defaults: {
+      profileName: { value: '', required: true },
+      userLabel: { value: '' },
+      clientId: { value: '' }
+    },
+    credentials: {
+      backendUrl: { type: 'text' },
+      internalToken: { type: 'password' },
+      accessToken: { type: 'password' },
+      userId: { type: 'text' }
+    },
+    label: function () {
+      return this.profileName || this.userLabel || this.userId || 'профиль пользователя';
+    },
+    oneditprepare: function () {
+      let activeFlowId = '';
+      let verificationUrl = '';
+
+      function normalizeUrl(value) {
+        return String(value || '').trim().replace(/\/$/, '');
+      }
+
+      function isPublicBackendUrl(value) {
+        return normalizeUrl(value).toLowerCase().includes('alice.golchomelab.kz');
+      }
+
+      function renderBackendHints() {
+        const backendUrl = String($('#node-config-input-backendUrl').val() || '').trim();
+        const internalToken = String($('#node-config-input-internalToken').val() || '').trim();
+        const warnings = [];
+
+        if (!internalToken) {
+          warnings.push('Internal token пустой.');
+        } else if (['local-internal-token', 'test-token', 'alice-oauth-token-valid', 'your-nodered-token'].includes(internalToken)) {
+          warnings.push(`Сейчас сохранён placeholder token: ${internalToken}. Для live backend нужен реальный internal token.`);
+        }
+
+        const $box = $('#user-profile-golc-backend-hints');
+        if (warnings.length < 1) {
+          $box.hide().empty();
+          return;
+        }
+
+        $box.html(warnings.map((item) => `<div>⚠ ${item}</div>`).join(''));
+        $box.show();
+      }
+
+      if (!$('#node-config-input-backendUrl').val()) {
+        $('#node-config-input-backendUrl').val('https://alice.golchomelab.kz');
+      }
+
+      if (!$('#node-config-input-internalToken').val()) {
+        $('#node-config-input-internalToken').val('local-internal-token');
+      }
+
+      $('#node-config-input-backendUrl').on('input change', renderBackendHints);
+      $('#node-config-input-internalToken').on('input change', renderBackendHints);
+
+      function adminUrl(path) {
+        const normalizedPath = String(path || '').replace(/^\/+/, '');
+        const currentUrl = new URL(window.location.href);
+        currentUrl.search = '';
+        currentUrl.hash = '';
+        if (!currentUrl.pathname.endsWith('/')) {
+          currentUrl.pathname = `${currentUrl.pathname}/`;
+        }
+        return new URL(normalizedPath, currentUrl.toString()).toString();
+      }
+
+      function setBusy(busy) {
+        $('#user-profile-golc-auth-btn').prop('disabled', busy);
+        $('#user-profile-golc-submit-btn').prop('disabled', busy);
+        $('#user-profile-golc-open-btn').prop('disabled', busy || !verificationUrl);
+      }
+
+      $('#user-profile-golc-auth-btn').on('click', function (event) {
+        event.preventDefault();
+        const clientId = String($('#node-config-input-clientId').val() || '').trim();
+        const backendUrl = String($('#node-config-input-backendUrl').val() || '').trim();
+        const backendAuthToken = String($('#node-config-input-internalToken').val() || '').trim();
+
+        setBusy(true);
+        $('#user-profile-golc-code').val('');
+        $('#user-profile-golc-current-code').text('—');
+        verificationUrl = '';
+
+        $.ajax({
+          url: adminUrl('/golchomelab/auth/easy/start'),
+          type: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          data: JSON.stringify({ clientId, backendUrl, backendAuthToken }),
+          dataType: 'json'
+        }).done(function (data) {
+          if (!data || !data.ok) {
+            RED.notify((data && data.error) || 'Не удалось получить код', { type: 'error' });
+            return;
+          }
+
+          activeFlowId = data.flowId || '';
+          const userCode = data.user_code || '';
+          verificationUrl = data.verification_url_with_code || data.verification_url || '';
+
+          $('#user-profile-golc-code').val(userCode);
+          $('#user-profile-golc-current-code').text(userCode || '—');
+          $('#user-profile-golc-code-form').slideDown(200);
+          $('#user-profile-golc-open-btn').prop('disabled', !verificationUrl);
+
+          if (data.mode === 'backend-code') {
+            RED.notify(data.hint || 'Открой Яндекс, авторизуйся и затем нажми Submit.', { type: 'success' });
+          } else {
+            RED.notify('Код получен. Открой Яндекс, подтверди доступ и нажми Submit.', { type: 'success' });
+          }
+        }).fail(function (xhr) {
+          const err = (xhr && xhr.responseJSON && xhr.responseJSON.error) || (xhr && xhr.responseText) || 'Ошибка старта авторизации';
+          RED.notify(err, { type: 'error' });
+        }).always(function () {
+          setBusy(false);
+        });
+      });
+
+      $('#user-profile-golc-open-btn').on('click', function (event) {
+        event.preventDefault();
+        if (!verificationUrl) {
+          RED.notify('Сначала нажмите Yandex Authentication', { type: 'warning' });
+          return;
+        }
+        window.open(verificationUrl, '_blank');
+      });
+
+      $('#user-profile-golc-submit-btn').on('click', function (event) {
+        event.preventDefault();
+        if (!activeFlowId) {
+          RED.notify('Сначала нажмите Yandex Authentication', { type: 'error' });
+          return;
+        }
+
+        setBusy(true);
+        $.ajax({
+          url: adminUrl('/golchomelab/auth/easy/finish'),
+          type: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          data: JSON.stringify({ flowId: activeFlowId, code: $('#user-profile-golc-code').val() }),
+          dataType: 'json'
+        }).done(function (data) {
+          if (!data || !data.ok) {
+            RED.notify((data && data.error) || 'Ошибка подтверждения входа', { type: 'error' });
+            return;
+          }
+
+          $('#node-config-input-accessToken').val(data.access_token || '').trigger('change');
+          $('#node-config-input-userId').val(data.id || '').trigger('change');
+          if (!$('#node-config-input-userLabel').val() && data.email) {
+            $('#node-config-input-userLabel').val(data.email);
+          }
+          if (!$('#node-config-input-profileName').val() && data.id) {
+            $('#node-config-input-profileName').val(data.id);
+          }
+          $('#user-profile-golc-result').text(data.id ? `Успешно ✅ ${data.id}` : 'Успешно ✅');
+          RED.notify('Авторизация успешна. Нажмите Add и затем Deploy.', { type: 'success' });
+        }).fail(function (xhr) {
+          const err = (xhr && xhr.responseJSON && xhr.responseJSON.error) || (xhr && xhr.responseText) || 'Ошибка submit';
+          RED.notify(err, { type: 'error' });
+        }).always(function () {
+          setBusy(false);
+        });
+      });
+
+      const currentUserId = $('#node-config-input-userId').val();
+      $('#user-profile-golc-result').text(currentUserId ? `Уже авторизован ✅ ${currentUserId}` : 'Нет данных');
+      $('#user-profile-golc-open-btn').prop('disabled', true);
+      renderBackendHints();
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="user-profile-golc">
+  <div class="form-row">
+    <label for="node-config-input-profileName"><i class="fa fa-user"></i> Профиль</label>
+    <input type="text" id="node-config-input-profileName" placeholder="Например: user1">
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-userLabel"><i class="fa fa-id-badge"></i> Метка</label>
+    <input type="text" id="node-config-input-userLabel" placeholder="Например: Иван / user1 / admin@golc.kz">
+  </div>
+  <div class="form-row">
+    <button id="user-profile-golc-auth-btn" type="button" style="background:#ffdb4d;color:#222;font-weight:bold;border-radius:4px;padding:6px 16px;margin-bottom:8px;">
+      <i class="fa fa-yandex"></i> Yandex Authentication
+    </button>
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-backendUrl"><i class="fa fa-server"></i> Адрес бэкенда</label>
+    <input type="text" id="node-config-input-backendUrl" placeholder="http://localhost:3000">
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-internalToken"><i class="fa fa-key"></i> Внутренний токен</label>
+    <input type="password" id="node-config-input-internalToken" placeholder="local-internal-token">
+  </div>
+  <div id="user-profile-golc-backend-hints" class="form-tips" style="display:none; margin-bottom:12px; color:#8a6d3b; background:#fff7e6; border-left:4px solid #f0ad4e; padding:8px 10px;"></div>
+  <div class="form-row">
+    <label for="node-config-input-clientId"><i class="fa fa-id-card"></i> OAuth client_id</label>
+    <input type="text" id="node-config-input-clientId" placeholder="Необязательно, можно оставить пустым">
+  </div>
+  <div id="user-profile-golc-code-form" style="display:none;">
+    <div class="form-row">
+      <label for="user-profile-golc-code"><i class="fa fa-keyboard-o"></i> Код подтверждения</label>
+      <input type="text" id="user-profile-golc-code" placeholder="Опционально: вставьте code или оставьте пустым для backend pull">
+      <button id="user-profile-golc-open-btn" type="button" class="red-ui-button" style="margin-left:8px;">Открыть Яндекс</button>
+    </div>
+    <div class="form-row">
+      <button id="user-profile-golc-submit-btn" type="button" style="background:#ffd86b;color:#222;font-weight:bold;border-radius:4px;padding:6px 16px;">Submit</button>
+    </div>
+    <div class="form-tips" style="margin-bottom:8px;">Текущий код: <b id="user-profile-golc-current-code">—</b></div>
+  </div>
+  <div class="form-tips" style="margin-bottom:12px; color:#555;">
+    Если пользователя ещё нет, его удобно зарегистрировать прямо здесь: нажми <b>Yandex Authentication</b>, подтверди вход и затем нажми <b>Submit</b>.
+  </div>
+  <div class="form-tips" style="margin-bottom:12px; color:#555;">
+    Для live-регистрации устройств проверь, что здесь сохранён <b>реальный internal token</b>. Публичный backend URL тоже поддерживается, если на backend настроен внутренний proxy-маршрут `/internal/*`.
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-accessToken"><i class="fa fa-lock"></i> Access Token</label>
+    <input type="password" id="node-config-input-accessToken" readonly>
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-userId"><i class="fa fa-id-badge"></i> User ID</label>
+    <input type="text" id="node-config-input-userId" readonly>
+  </div>
+  <div class="form-row">
+    <p><b>Authentication result:</b> <span id="user-profile-golc-result">Нет данных</span></p>
+  </div>
+</script>
+
+<script type="text/html" data-help-name="user-profile-golc">
+  <p>Конфигурационная нода профиля пользователя/аккаунта для переиспользования в нескольких устройствах.</p>
+  <h3>Параметры</h3>
+  <dl class="message-properties">
+    <dt>Профиль</dt>
+    <dd>Короткое имя профиля, например <code>user1</code> или <code>user2</code>.</dd>
+    <dt>Метка</dt>
+    <dd>Необязательная человекочитаемая подпись пользователя.</dd>
+    <dt>Адрес бэкенда</dt>
+    <dd>URL backend умного дома.</dd>
+    <dt>Внутренний токен</dt>
+    <dd>Токен для запросов к внутренним endpoint backend.</dd>
+    <dt>Yandex Authentication</dt>
+    <dd>Позволяет авторизовать нового пользователя прямо в окне профиля, без отдельной промежуточной ноды.</dd>
+  </dl>
+</script>

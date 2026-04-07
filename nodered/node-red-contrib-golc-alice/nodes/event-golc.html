@@ -121,6 +121,9 @@
     <input type="checkbox" id="node-input-alwaysSuccess" style="display: inline-block; width: 20px; margin-right: 10px;">
     <label for="node-input-alwaysSuccess" style="width: auto;">Авто-ответ Алисе при таймауте</label>
   </div>
+  <div class="form-row" style="margin-left:120px; margin-top:-4px;">
+    <small style="color:#aaa;">Если выключено — событие от Яндекса должно подтвердиться тем же значением на входе.</small>
+  </div>
 </script>
 
 <script type="text/x-red" data-help-name="event-golc">
@@ -162,6 +165,10 @@
       <span class="property-type">строка</span>
     </dt>
     <dd>Отправленное событие</dd>
+    <dt>commandValue
+      <span class="property-type">строка</span>
+    </dt>
+    <dd>То же значение события в унифицированном поле для action-нод</dd>
     <dt>statusCode
       <span class="property-type">число</span>
     </dt>
@@ -176,6 +183,7 @@
   <ul>
     <li><strong>Автообнуление для кнопок:</strong> После отправки события кнопки значение автоматически обнуляется через 1 сек</li>
     <li><strong>Авто-ответ:</strong> При таймауте бэкенда (>2 сек) можно отправить имитацию успеха Алисе</li>
+    <li><strong>Checkpoint-режим:</strong> если авто-ответ выключен, событие от Яндекса должно вернуться тем же значением на вход ноды</li>
     <li><strong>Валидация:</strong> Событие проверяется на соответствие списку разрешённых перед отправкой</li>
   </ul>
 

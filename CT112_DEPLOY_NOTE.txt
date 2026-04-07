@@ -50,3 +50,127 @@ C. Обновление на CT112 (рабочая среда):
 
 Короткая формула для памяти:
 GitHub -> npm -> CT112 (команды обновления на сервере)
+
+---
+
+Зафиксированное исключение от 2026-03-27 (HA runtime pull fallback):
+- проблема была не только в Node-RED пакете, но и в backend на `st112`, который оставался на старом коде без `pending-actions` fallback;
+- для этого случая был выполнен точечный серверный hotfix через временный HTTP-сервер Windows, а не через `git pull`/`npm publish`, чтобы не задеть грязное рабочее дерево на `st112`;
+- удалённая точка возврата создана на сервере: `/opt/GOLC-HOME-lab-alise/.backup-2026-03-27-pending-actions/`;
+- заменены только файлы backend:
+   - `services/deviceService.js`
+   - `controllers/internalController.js`
+   - `routes/internal.js`
+- после замены выполнен `pm2 restart yandex-home`.
+
+Результат проверки на `st112`:
+- backend начал отвечать на `GET /internal/devices/:id/pending-actions` со `status=200`;
+- при прямом push зафиксирован `TIMEOUT` на `http://5.34.58.169:1880`;
+- после этого backend положил action в очередь;
+- HA Node-RED успешно забрал action через `pending-actions`, то есть fallback заработал.
+
+---
+
+Актуальная серверная схема от 2026-03-29 (обязательно не путать):
+- `st112` = backend Яндекс / backend Smart Home API.
+- `st113` = отдельный Node-RED runtime.
+- Значит backend hotfix `2.2.0` относится именно к `st112`, а не к `st113`.
+
+Зафиксированная точка возврата перед hotfix `2.2.0` на `st112`:
+- `/opt/GOLC-HOME-lab-alise/.backup-2.2.0-prehotfix-2026-03-29-073044`
+
+Фактическая схема процессов на `st112` (проверено через `pm2 describe`):
+- `yandex-home` -> `node /opt/GOLC-HOME-lab-alise/app.js`
+- `golc-oauth` -> `/usr/bin/bash -c ... node /opt/GOLC-HOME-lab-alise/backend/oauth/server.js`
+- `golc-nodered-api` -> `node /opt/GOLC-HOME-lab-alise/backend/nodered-api/server.js`
+
+Важно по конфигу на `st112`:
+- корневого `.env` в `/opt/GOLC-HOME-lab-alise` нет;
+- `yandex-home` сейчас работает без root `.env`;
+- `golc-oauth` запущен с inline env прямо в `pm2` command line;
+- каталога `config/` на сервере сейчас нет, а для backend-логики `2.2.0` он нужен;
+- значит для hotfix `2.2.0` нужно добавить `config/universalConfig.js` и обновить backend-файлы, которые от него зависят.
+
+Снимок env/секретов, найденных на `st112`:
+- `backend/oauth/.env` содержит:
+   - `YANDEX_CLIENT_ID=bd7b0dc8236f47dfbf21928be8916a5c`
+   - `BACKEND_URL=https://alice.golchomelab.kz`
+   - `NODERED_URL=http://127.0.0.1:1881`
+   - `NODERED_TOKEN=your-real-nodered-token`
+   - `JWT_SECRET=change-this-to-long-random-secret`
+- `backend/nodered-api/.env` содержит:
+   - `NODERED_TOKEN=47de9251c491e3afdef66d3369d077fc805c4e8564877356e2eff1cf9bf264f2`
+   - `BACKEND_URL=http://127.0.0.1:3001`
+
+Вывод по проверке backend `st112` относительно `2.2.0`:
+- `GET /ping` = `200`;
+- `GET /v1.0` = `200`;
+- `GET /v1.0/user/devices` без auth = `401`;
+- `GET /internal/registry/devices` без internal token = `401`;
+- но `POST /oauth/token` всё ещё возвращает placeholder token `alice-oauth-token-valid`.
+
+Заключение:
+- backend на `st112` ещё не соответствует strict/universal логике `2.2.0`;
+- причина минимум в том, что остаётся старое fallback-поведение токенов и отсутствует `config/universalConfig.js`;
+- перед заменой файлов не забывать: `st113` здесь не чинится, hotfix идёт только в backend `st112`.
+
+---
+
+Финальная фиксация от 2026-03-29 — hotfix `2.2.0` завершён
+
+Что сделано на `st112`:
+- создан root `.env` для `yandex-home` с реальными runtime token values и `DEMO_MODE=false`;
+- добавлен каталог `config/` и файл `config/universalConfig.js`;
+- обновлены backend-файлы `yandex-home`:
+   - `app.js`
+   - `routes/auth.js`
+   - `routes/apiYandexBridge.js`
+   - `routes/internal.js`
+   - `controllers/internalController.js`
+   - `services/deviceService.js`
+- обновлены вторичные backend-файлы:
+   - `backend/oauth/server.js`
+   - `backend/nodered-api/server.js`
+- старые процессы `golc-oauth` и `golc-nodered-api` переведены на новые runner scripts:
+   - `backend/oauth/run-golc-oauth-2.2.0.sh`
+   - `backend/nodered-api/run-golc-nodered-api-2.2.0.sh`
+
+Что проверено на `st112` после hotfix:
+- `yandex-home` на `:3000`:
+   - `GET /ping` = `200`
+   - `POST /oauth/token` = `200` и больше не возвращает placeholder token
+   - `GET /v1.0/user/devices` без auth = `401`
+   - `GET /v1.0/user/devices` с root `AUTH_TOKEN` = `200`
+   - `GET /internal/registry/devices` с `INTERNAL_TOKEN` = `200`
+- `golc-nodered-api` на `:1881`:
+   - без `x-token` = `401`
+   - с `x-token` = `200`
+- `golc-oauth` на `:3001`:
+   - пустой `POST /oauth/token` = `401 invalid_client`
+   - `POST /oauth/token` с `client_id/client_secret` и невалидным grant = `401 invalid_grant`
+   - это считается корректным strict OAuth-поведением для `2.2.0`, а не регрессией
+
+Итог по `st112`:
+- backend-стек `st112` приведён к логике `2.2.0`;
+- placeholder fallback поведение убрано;
+- новые token/config проверки работают.
+
+Что сделано на `st113`:
+- перед установкой пакета создан rollback point:
+   - `/root/.node-red/.backup-node-red-2.2.0-preinstall-2026-03-29-131927`
+- установлен пакет:
+   - `node-red-contrib-golc-alice@2.2.0`
+- подтверждено:
+   - `npm ls node-red-contrib-golc-alice` показывает `2.2.0`
+   - `systemctl status nodered` = `active (running)`
+
+Итог по стендам на момент начала тестирования:
+- `st112` = backend `2.2.0` hotfix applied
+- `st113` = Node-RED package `2.2.0` installed
+- можно переходить к пользовательскому тестированию связки `st113 -> st112`
+
+Rollback reference points:
+- backend pre-hotfix backup on `st112`:
+   - `/opt/GOLC-HOME-lab-alise/.backup-2.2.0-prehotfix-2026-03-29-073044`
+- Node-RED pre-install backup on `st113`:
+   - `/root/.node-red/.backup-node-red-2.2.0-preinstall-2026-03-29-131927`

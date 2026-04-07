@@ -17,6 +17,7 @@
 
 const http = require('http');
 const https = require('https');
+const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -98,9 +99,19 @@ module.exports = function (RED) {
     let lastUpdateTime = 0;
     const UPDATE_INTERVAL = 10 * 60 * 1000;
 
+    function getInitialState(value) {
+      if (typeof value === 'number' && Number.isFinite(value)) {
+        return { [node.instance]: roundByUnit(value, node.unit) };
+      }
+      return { [node.instance]: 0 };
+    }
+
     function resolveDeviceId(msg) {
       if (msg.deviceId) return String(msg.deviceId).trim();
       if (!profile) return '';
+      if (typeof profile.getDeviceId === 'function') {
+        return profile.getDeviceId();
+      }
       const room = (profile.deviceRoom || 'room').toLowerCase().replace(/\s+/g, '_');
       const name = (profile.deviceName || 'device').toLowerCase().replace(/\s+/g, '_');
       return `${room}_${name}`;
@@ -108,15 +119,69 @@ module.exports = function (RED) {
 
     function resolveBackend() {
       if (!profile) return { url: 'http://localhost:3000', token: 'local-internal-token' };
+      const credentials = profile.credentials || {};
       return {
-        url: (profile.credentials.backendUrl || 'http://localhost:3000').replace(/\/$/, ''),
-        token: profile.credentials.internalToken || 'local-internal-token'
+        url: (credentials.backendUrl || 'http://localhost:3000').replace(/\/$/, ''),
+        token: credentials.internalToken || 'local-internal-token'
       };
+    }
+
+    async function ensurePropertyRegistered() {
+      if (!profile || typeof profile.registerProperty !== 'function') {
+        return;
+      }
+
+      await profile.registerProperty(
+        node.id,
+        {
+          type: 'devices.properties.float',
+          retrievable: true,
+          reportable: true,
+          parameters: {
+            instance: node.instance,
+            unit: node.unit
+          }
+        },
+        getInitialState(currentValue)
+      );
+    }
+
+    ensurePropertyRegistered().catch((error) => {
+      node.error(`Не удалось зарегистрировать property: ${error.message}`);
+    });
+
+    if (profile && typeof profile.registerStateListener === 'function') {
+      profile.registerStateListener(node.id, (statePatch, meta) => {
+        if (!Object.prototype.hasOwnProperty.call(statePatch || {}, node.instance)) {
+          return;
+        }
+
+        const value = Number(statePatch[node.instance]);
+        if (!Number.isFinite(value)) {
+          return;
+        }
+
+        currentValue = roundByUnit(value, node.unit);
+        lastUpdateTime = Date.now();
+
+        node.status({
+          fill: 'green',
+          shape: 'dot',
+          text: `${node.instance}: ${currentValue} ← внешнее`
+        });
+
+        node.send({
+          payload: currentValue,
+          deviceId: resolveDeviceId({}),
+          instance: node.instance,
+          source: (meta && meta.source) || 'push',
+          statePatch: { ...statePatch }
+        });
+      });
     }
 
     node.on('input', async (msg, send, done) => {
       const sender = send || node.send.bind(node);
-      const backend = resolveBackend();
       const deviceId = resolveDeviceId(msg);
 
       if (!deviceId) {
@@ -143,23 +208,25 @@ module.exports = function (RED) {
         const state = {};
         state[node.instance] = roundedValue;
 
-        const url = `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`;
-        const response = await requestJson(
-          'POST',
-          url,
-          { 'X-Internal-Token': backend.token },
-          { state },
-          2000
-        );
+        const response = profile && typeof profile.updateState === 'function'
+          ? await profile.updateState(state)
+          : await requestJson(
+            'POST',
+            `${resolveBackend().url}/internal/devices/${encodeURIComponent(deviceId)}/state`,
+            { 'X-Internal-Token': resolveBackend().token },
+            { state },
+            2000
+          );
 
         currentValue = roundedValue;
         lastUpdateTime = Date.now();
 
         node.status({ fill: 'green', shape: 'dot', text: `${node.instance}: ${roundedValue}` });
 
+        const result = normalizeBackendResult(response);
         msg.payload = roundedValue;
-        msg.statusCode = response.statusCode;
-        msg.backendResponse = response.body;
+        msg.statusCode = result.statusCode;
+        msg.backendResponse = result.backendResponse;
         sender(msg);
         done();
       } catch (error) {
@@ -168,9 +235,9 @@ module.exports = function (RED) {
           lastUpdateTime = Date.now();
 
           node.status({ fill: 'yellow', shape: 'ring', text: 'авто-ответ Алисе' });
-          msg.payload = roundedValue;
-          msg.statusCode = 200;
-          msg.aliceResponse = { status: 'ok' };
+          attachAliceAutoResponse(msg, {
+            payload: roundedValue
+          });
           sender(msg);
           done();
         } else {
@@ -180,8 +247,19 @@ module.exports = function (RED) {
       }
     });
 
-    node.on('close', () => {
+    node.on('close', async (removed, done) => {
+      try {
+        if (profile && typeof profile.unregisterStateListener === 'function') {
+          profile.unregisterStateListener(node.id);
+        }
+        if (removed && profile && typeof profile.unregisterProperty === 'function') {
+          await profile.unregisterProperty(node.id);
+        }
+      } catch (error) {
+        node.debug(`Ошибка удаления property: ${error.message}`);
+      }
       node.status({});
+      done();
     });
   }
 

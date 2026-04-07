@@ -32,10 +32,6 @@ function getBackendConfigWarnings(backend) {
     warnings.push('Не задан backendUrl.');
   }
 
-  if (isPublicBackendUrl(url)) {
-    warnings.push(`Используется публичный backend URL ${url}. Для live-регистрации обычно нужен внутренний backend.`);
-  }
-
   if (!token) {
     warnings.push('Не задан internalToken.');
   } else if (knownPlaceholderTokens.has(token)) {

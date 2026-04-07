@@ -1,6 +1,6 @@
 {
   "name": "golc-home-alice-backend",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "бета тест",
   "main": "app.js",
   "scripts": {

@@ -6,6 +6,29 @@
 
 ---
 
+## 🔖 Live note: `st112 backend v1.1.0` on `nodes 2.2.7`
+
+**Дата:** 3 апреля 2026 г.  
+**Стенд:** `st112`  
+**Состояние:** ✅ Рабочая связка подтверждена
+
+- backend-suite `st112` поднят до версии `1.1.0`:
+  - `yandex-home` → `1.1.0`
+  - `golc-oauth` → `1.1.0`
+  - `golc-nodered-api` → `1.1.0`
+- пакет нод остаётся на подтверждённой версии `node-red-contrib-golc-alice 2.2.7`
+- устранён live-loop discovery на `/v1.0/user/*`
+- восстановлен быстрый путь `Node-RED -> Yandex` через `callback/state`
+- подтверждено по live-логам:
+  - `GET /v1.0/user/devices` → `200`
+  - `Yandex callback/state delivered ... statusCode: 202`
+
+Эту точку можно фиксировать как:
+
+**`backend st112 version 1.1.0 works on node-red-contrib-golc-alice 2.2.7`**
+
+---
+
 ## 🎯 Что было изменено
 
 ### ❌ Проблема (v0.1.29 и раньше)

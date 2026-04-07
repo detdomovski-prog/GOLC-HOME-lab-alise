@@ -21,9 +21,14 @@ RED.nodes.registerType('golc-auth-easy', {
     let verificationUrl = '';
 
     function adminUrl(path) {
-      const root = (RED.settings && RED.settings.httpAdminRoot) || '/';
-      const cleanRoot = String(root).replace(/\/$/, '') || '';
-      return `${cleanRoot}${path}`;
+      const normalizedPath = String(path || '').replace(/^\/+/, '');
+      const currentUrl = new URL(window.location.href);
+      currentUrl.search = '';
+      currentUrl.hash = '';
+      if (!currentUrl.pathname.endsWith('/')) {
+        currentUrl.pathname = `${currentUrl.pathname}/`;
+      }
+      return new URL(normalizedPath, currentUrl.toString()).toString();
     }
 
     function setBusy(busy) {

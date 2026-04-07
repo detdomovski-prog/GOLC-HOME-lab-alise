@@ -44,7 +44,7 @@
         $('#golc-response-desc').text(
           isAuto
             ? '⏱ Если устройство не ответит за 2 сек — Алисе будет отправлен авто-ответ "ОК"'
-            : '⌛ Нода ждёт ответа от устройства. Если нет ответа — ошибка.'
+            : '⌛ Нода выдаёт команду в flow и ждёт подтверждение от устройства на входе.'
         );
       }
       $('#node-input-alwaysSuccess').on('change', syncResponseDesc);
@@ -105,8 +105,16 @@
 
   <h3>Исходящий <code>msg</code></h3>
   <dl class="message-properties">
-    <dt>msg.payload <span class="property-type">object</span></dt>
-    <dd>Ответ от бэкенда или <code>{ status: "ok", source: "auto-response" }</code> при авто-ответе.</dd>
+    <dt>msg.payload <span class="property-type">boolean</span></dt>
+    <dd>Значение команды: <code>true</code> / <code>false</code>. В режиме кнопки — <code>true</code>.</dd>
+    <dt>msg.commandValue <span class="property-type">boolean</span></dt>
+    <dd>То же значение команды в унифицированном поле для всех action-нод.</dd>
+    <dt>msg.source <span class="property-type">string</span></dt>
+    <dd>Нормализованный источник команды. Для команд от backend всегда <code>"backend"</code>, независимо от того, пришли они через <code>poll</code> или <code>push</code>.</dd>
+    <dt>msg.transportSource <span class="property-type">string</span></dt>
+    <dd>Транспортный источник backend-команды: например <code>"poll"</code> или <code>"push"</code>. Нужен только для диагностики.</dd>
+    <dt>msg.backendResponse <span class="property-type">object</span></dt>
+    <dd>Ответ backend отдельно от значения команды. При авто-ответе содержит <code>{ status: "ok", source: "auto-response" }</code>.</dd>
     <dt>msg.statusCode <span class="property-type">number</span></dt>
     <dd>HTTP-статус ответа бэкенда.</dd>
     <dt>msg.aliceResponse <span class="property-type">object</span></dt>
@@ -129,5 +137,16 @@
     Если устройство не ответило в течение <b>2 секунд</b>, нода автоматически
     возвращает Алисе подтверждение успеха, чтобы навык не завис.
     Рекомендуется включить для медленных или ненадёжных устройств.
+  </p>
+
+  <h3>Подтверждение от устройства</h3>
+  <p>
+    Если <b>Авто-ответ Алисе</b> выключен, нода работает в checkpoint-режиме:
+    команда от Яндекса выходит из ноды наружу, а затем нода ждёт на входе
+    такое же подтверждение от реального устройства.
+  </p>
+  <p>
+    Для flow-логики подтверждения нужно опираться на <code>msg.golcCheckpoint.awaitingConfirmation</code>
+    и нормализованный <code>msg.source === "backend"</code>, а не на transport-значения вроде <code>poll</code> / <code>push</code>.
   </p>
 </script>

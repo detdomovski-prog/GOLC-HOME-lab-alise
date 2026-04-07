@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.24 (2026-04-05)
+
+### 🌐 Public-backend support cleanup
+
+- из `user-profile-golc` и `device-profile-golc` убраны устаревшие warning-сообщения про публичный `backendUrl`, потому что live-сценарий через `https://alice.golchomelab.kz` теперь штатно поддерживается через backend proxy-маршрут `/internal/*`;
+- сохранены только полезные diagnostics по пустому или placeholder `internalToken`, чтобы редактор Node-RED продолжал подсвечивать действительно опасные credentials;
+- добавлен локальный self-test `scripts/test-on-off-golc.js`, который подтверждает оба режима `on-off-golc`: checkpoint (`alwaysSuccess: false`) и auto-response (`alwaysSuccess: true`).
+
 ## 1.1.23 (2026-04-05)
 
 ### 🧹 Ghost device cleanup hardening

@@ -76,6 +76,19 @@ module.exports = function (RED) {
     node.protocol  = config.protocol || 'hls';
     node.streamUrl = config.streamUrl || '';
 
+    function getInitialState() {
+      if (!node.streamUrl) {
+        return {};
+      }
+
+      return {
+        get_stream: {
+          stream_url: node.streamUrl,
+          protocol: node.protocol
+        }
+      };
+    }
+
     function resolveDeviceId() {
       if (!profile) return '';
       const room = (profile.deviceRoom || 'room').toLowerCase().replace(/\s+/g, '_');
@@ -115,13 +128,17 @@ module.exports = function (RED) {
         }
       };
 
-      const url = `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`;
-      requestJson(
-        'POST', url,
-        { 'X-Internal-Token': backend.token },
-        { state: videoState },
-        2000
-      )
+      const updatePromise = profile && typeof profile.updateState === 'function'
+        ? profile.updateState(videoState)
+        : requestJson(
+          'POST',
+          `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`,
+          { 'X-Internal-Token': backend.token },
+          { state: videoState },
+          2000
+        );
+
+      updatePromise
         .then((response) => {
           const urlPreview = node.streamUrl.length > 30 
             ? node.streamUrl.substring(0, 27) + '...' 
@@ -143,16 +160,51 @@ module.exports = function (RED) {
         });
     }
 
-    // Попытка регистрации при загрузке ноды
-    setTimeout(registerVideoStream, 1000);
+    async function ensureCapabilityRegistered() {
+      if (!profile || typeof profile.registerCapability !== 'function') {
+        return;
+      }
+
+      await profile.registerCapability(
+        node.id,
+        {
+          type: 'devices.capabilities.video_stream',
+          retrievable: false,
+          reportable: false,
+          parameters: {
+            instance: 'get_stream',
+            protocols: [node.protocol]
+          }
+        },
+        getInitialState()
+      );
+    }
+
+    ensureCapabilityRegistered()
+      .then(() => {
+        setTimeout(registerVideoStream, 1000);
+      })
+      .catch((error) => {
+        node.error(`Не удалось зарегистрировать capability: ${error.message}`);
+      });
 
     // Переоткрытие при изменении профиля в процессе работы (редко)
-    profile.on('profileUpdated', () => {
-      setTimeout(registerVideoStream, 500);
-    });
+    if (profile && typeof profile.on === 'function') {
+      profile.on('profileUpdated', () => {
+        setTimeout(registerVideoStream, 500);
+      });
+    }
 
-    node.on('close', () => { 
-      node.status({}); 
+    node.on('close', async (removed, done) => {
+      try {
+        if (removed && profile && typeof profile.unregisterCapability === 'function') {
+          await profile.unregisterCapability(node.id);
+        }
+      } catch (error) {
+        node.debug(`Ошибка удаления capability: ${error.message}`);
+      }
+      node.status({});
+      done();
     });
   }
 

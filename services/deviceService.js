@@ -112,11 +112,13 @@ const builtInDevices = {
 };
 
 const virtualDevices = {};
+const deletedVirtualDevices = {};
 const pendingActions = {};
 const pendingPollActivity = {};
 const pendingConfirmations = {};
 const pendingPollActiveWindowMs = Math.max(3000, Number(process.env.PENDING_POLL_ACTIVE_WINDOW_MS || 15000) || 15000);
 const actionConfirmationWaitMs = Math.max(0, Number(process.env.ACTION_CONFIRMATION_WAIT_MS || 1800) || 1800);
+const deletedVirtualDeviceTtlMs = Math.max(60000, Number(process.env.DELETED_VIRTUAL_DEVICE_TTL_MS || (30 * 24 * 60 * 60 * 1000)) || (30 * 24 * 60 * 60 * 1000));
 
 function normalizeUrl(input) {
   return String(input || '').trim().replace(/\/$/, '');
@@ -171,6 +173,115 @@ function getVirtualDeviceEntries(ownerId) {
 
 function getLegacyVirtualDeviceEntries() {
   return Object.values(virtualDevices).filter((device) => !normalizeOwnerId(device && device.ownerId));
+}
+
+function cleanupExpiredDeletedVirtualDevices() {
+  const now = Date.now();
+  Object.entries(deletedVirtualDevices).forEach(([scopedKey, record]) => {
+    const deletedAt = Number(record && record.deletedAtMs || 0);
+    if (!deletedAt || (now - deletedAt) > deletedVirtualDeviceTtlMs) {
+      delete deletedVirtualDevices[scopedKey];
+    }
+  });
+}
+
+function getDeletedVirtualDevice(id, ownerId) {
+  cleanupExpiredDeletedVirtualDevices();
+
+  const normalizedId = String(id || '').trim();
+  const normalizedOwnerId = normalizeOwnerId(ownerId);
+  if (!normalizedId) {
+    return null;
+  }
+
+  if (normalizedOwnerId) {
+    const directMatch = deletedVirtualDevices[buildScopedDeviceKey(normalizedOwnerId, normalizedId)];
+    if (directMatch) {
+      return directMatch;
+    }
+  }
+
+  const globalMatch = deletedVirtualDevices[buildScopedDeviceKey('', normalizedId)] || deletedVirtualDevices[normalizedId];
+  if (globalMatch) {
+    return globalMatch;
+  }
+
+  const matches = Object.values(deletedVirtualDevices).filter((record) => {
+    if (!record || record.id !== normalizedId) {
+      return false;
+    }
+
+    if (!normalizedOwnerId) {
+      return true;
+    }
+
+    return normalizeOwnerId(record.ownerId) === normalizedOwnerId;
+  });
+
+  return matches[0] || null;
+}
+
+function clearDeletedVirtualDevice(id, ownerId) {
+  const normalizedId = String(id || '').trim();
+  const normalizedOwnerId = normalizeOwnerId(ownerId);
+  if (!normalizedId) {
+    return;
+  }
+
+  Object.keys(deletedVirtualDevices).forEach((scopedKey) => {
+    const record = deletedVirtualDevices[scopedKey];
+    if (!record || record.id !== normalizedId) {
+      return;
+    }
+
+    const candidateOwnerId = normalizeOwnerId(record.ownerId);
+    if (!normalizedOwnerId || candidateOwnerId === normalizedOwnerId || !candidateOwnerId) {
+      delete deletedVirtualDevices[scopedKey];
+    }
+  });
+}
+
+function clearDeletedVirtualDevicesByOwner(ownerId) {
+  const normalizedOwnerId = normalizeOwnerId(ownerId);
+  if (!normalizedOwnerId) {
+    return [];
+  }
+
+  const removedIds = [];
+  Object.keys(deletedVirtualDevices).forEach((scopedKey) => {
+    const record = deletedVirtualDevices[scopedKey];
+    if (!record || normalizeOwnerId(record.ownerId) !== normalizedOwnerId) {
+      return;
+    }
+
+    removedIds.push(String(record.id || '').trim());
+    delete deletedVirtualDevices[scopedKey];
+  });
+
+  return Array.from(new Set(removedIds.filter(Boolean)));
+}
+
+function rememberDeletedVirtualDevice(device, scopedKeys) {
+  cleanupExpiredDeletedVirtualDevices();
+
+  const deletedAtMs = Date.now();
+  const deletedAtIso = new Date(deletedAtMs).toISOString();
+  const baseRecord = {
+    id: String(device && device.id || '').trim(),
+    ownerId: normalizeOwnerId(device && device.ownerId),
+    name: String(device && device.name || '').trim(),
+    type: String(device && device.type || '').trim(),
+    deletedAtMs,
+    deletedAtIso
+  };
+
+  (Array.isArray(scopedKeys) ? scopedKeys : []).forEach((scopedKey) => {
+    if (!scopedKey) {
+      return;
+    }
+
+    deletedVirtualDevices[scopedKey] = { ...baseRecord };
+  });
 }
 
 function getVirtualDeviceByScopedId(id, ownerId) {
@@ -908,10 +1019,11 @@ exports.queryDevices = function(ids, ownerId) {
   return ids.map(id => {
     const d = getDeviceById(id, ownerId);
     if (!d) {
+      const deletedDevice = getDeletedVirtualDevice(id, ownerId);
       return {
         id,
         error_code: 'DEVICE_NOT_FOUND',
-        error_message: 'Device not found'
+        error_message: deletedDevice ? 'Device was removed from Node-RED' : 'Device not found'
       };
     }
     // Build capabilities states
@@ -989,7 +1101,15 @@ exports.applyActions = async function(body, ownerId) {
     const id = dev.id;
     const d = getDeviceById(id, ownerId);
     if (!d) {
-      results.push({ id, action_result: { status: 'ERROR', error_code: 'DEVICE_NOT_FOUND' } });
+      const deletedDevice = getDeletedVirtualDevice(id, ownerId);
+      results.push({
+        id,
+        action_result: {
+          status: 'ERROR',
+          error_code: 'DEVICE_NOT_FOUND',
+          ...(deletedDevice ? { error_message: 'Device was removed from Node-RED' } : {})
+        }
+      });
       continue;
     }
     const capsRes = [];
@@ -1385,7 +1505,12 @@ exports.getStateSnapshot = function(ids, ownerId) {
   return targetIds.map(id => {
     const d = getDeviceById(id, ownerId);
     if (!d) {
-      return { id, error_code: 'DEVICE_NOT_FOUND', error_message: 'Device not found' };
+      const deletedDevice = getDeletedVirtualDevice(id, ownerId);
+      return {
+        id,
+        error_code: 'DEVICE_NOT_FOUND',
+        error_message: deletedDevice ? 'Device was removed from Node-RED' : 'Device not found'
+      };
     }
     return { id: d.id, state: { ...d.state } };
   });
@@ -1414,6 +1539,7 @@ exports.registerVirtualDevices = function(items, requestMeta, ownerId) {
     if (effectiveOwnerId) {
       migrateLegacyVirtualDevice(id, effectiveOwnerId);
     }
+    clearDeletedVirtualDevice(id, effectiveOwnerId);
     const scopedKey = buildScopedDeviceKey(effectiveOwnerId, id);
 
     virtualDevices[scopedKey] = {
@@ -1448,14 +1574,36 @@ exports.listVirtualDevices = function(ownerId) {
   return getVirtualDeviceEntries(ownerId).map(d => mapDeviceForList(d));
 };
 
+exports.deleteVirtualDevicesByOwner = function(ownerId) {
+  const normalizedOwnerId = normalizeOwnerId(ownerId);
+  if (!normalizedOwnerId) {
+    return [];
+  }
+
+  const idsToDelete = Array.from(new Set(
+    getVirtualDeviceEntries(normalizedOwnerId)
+      .map((device) => String(device && device.id || '').trim())
+      .filter(Boolean)
+  ));
+
+  idsToDelete.forEach((id) => {
+    exports.deleteVirtualDevice(id, normalizedOwnerId, { hardDelete: true });
+  });
+
+  clearDeletedVirtualDevicesByOwner(normalizedOwnerId);
+
+  return idsToDelete;
+};
+
 exports.pullPendingActions = function(id, ownerId) {
   markPendingPollActivity(id, ownerId);
   return takePendingActions(id, ownerId);
 };
 
-exports.deleteVirtualDevice = function(id, ownerId) {
+exports.deleteVirtualDevice = function(id, ownerId, options) {
   const targetDevice = getVirtualDeviceByScopedId(id, ownerId);
   if (!targetDevice) return false;
+  const hardDelete = !!(options && options.hardDelete);
 
   const normalizedTargetOwnerId = normalizeOwnerId(targetDevice.ownerId);
   const aliasesToDelete = Object.entries(virtualDevices)
@@ -1473,11 +1621,18 @@ exports.deleteVirtualDevice = function(id, ownerId) {
     })
     .map(([key]) => key);
 
+  if (!hardDelete) {
+    rememberDeletedVirtualDevice(targetDevice, aliasesToDelete);
+  }
+
   aliasesToDelete.forEach((scopedKey) => {
     delete virtualDevices[scopedKey];
     delete pendingActions[scopedKey];
     delete pendingPollActivity[scopedKey];
     delete pendingConfirmations[scopedKey];
+    if (hardDelete) {
+      delete deletedVirtualDevices[scopedKey];
+    }
   });
 
   return true;

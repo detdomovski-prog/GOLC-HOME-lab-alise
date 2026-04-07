@@ -87,7 +87,7 @@
     </label>
   </div>
   <div class="form-row" style="margin-left:120px; margin-top:-4px;">
-    <small style="color:#aaa;">Если устройство не ответит за 2 сек — Алисе отправится авто-подтверждение</small>
+    <small style="color:#aaa;">Если включено — будет авто-подтверждение через 2 сек. Если выключено — нода ждёт реальное подтверждение на входе.</small>
   </div>
 </script>
 
@@ -106,9 +106,19 @@
   <dl class="message-properties">
     <dt>msg.payload <span class="property-type">boolean</span></dt>
     <dd>Значение которое было отправлено.</dd>
+    <dt>msg.commandValue <span class="property-type">boolean</span></dt>
+    <dd>То же значение в унифицированном поле для action-нод.</dd>
+    <dt>msg.backendResponse <span class="property-type">object</span></dt>
+    <dd>Ответ backend отдельно от значения команды.</dd>
     <dt>msg.statusCode <span class="property-type">number</span></dt>
     <dd>HTTP-статус ответа бэкенда.</dd>
   </dl>
+
+  <h3>Подтверждение от устройства</h3>
+  <p>
+    Если авто-ответ выключен, команда от Яндекса сначала уходит на выход ноды,
+    после чего ожидается такое же boolean-подтверждение на входе.
+  </p>
 
   <h3>Параметры (instance)</h3>
   <ul>

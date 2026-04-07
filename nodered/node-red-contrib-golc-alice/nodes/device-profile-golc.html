@@ -1,8 +1,289 @@
 <!-- ===== CONFIG NODE: device-profile-golc ===== -->
 <script type="text/javascript">
+  const GOLC_DEVICE_TYPE_SCHEMES = {
+    'devices.types.light': {
+      title: 'Лампа / свет',
+      nodes: ['`on-off-golc`', '`range-golc` → `brightness`', '`color-golc`'],
+      note: 'Тип даёт правильную иконку света. Для яркости и цвета нужно добавить отдельные capability-ноды.'
+    },
+    'devices.types.light.lamp': {
+      title: 'Настольная лампа / торшер',
+      nodes: ['`on-off-golc`', '`range-golc` → `brightness`', '`color-golc`'],
+      note: 'Функционально схема такая же, как у обычной лампы.'
+    },
+    'devices.types.light.ceiling': {
+      title: 'Потолочная лампа',
+      nodes: ['`on-off-golc`', '`range-golc` → `brightness`', '`color-golc`'],
+      note: 'Тип влияет на отображение в Яндексе, а не добавляет команды автоматически.'
+    },
+    'devices.types.light.strip': {
+      title: 'Лента подсветки',
+      nodes: ['`on-off-golc`', '`range-golc` → `brightness`', '`color-golc`'],
+      note: 'Для RGB/сцен нужен `color-golc`.'
+    },
+    'devices.types.socket': {
+      title: 'Розетка',
+      nodes: ['`on-off-golc`'],
+      note: 'Обычно для розетки достаточно только вкл/выкл.'
+    },
+    'devices.types.switch': {
+      title: 'Выключатель',
+      nodes: ['`on-off-golc`'],
+      note: 'Если нужен сценарий «кнопка», можно использовать `on-off-golc` в split-button режиме.'
+    },
+    'devices.types.switch.relay': {
+      title: 'Реле',
+      nodes: ['`on-off-golc`'],
+      note: 'Для обычного реле, как правило, используется только питание.'
+    },
+    'devices.types.thermostat': {
+      title: 'Термостат',
+      nodes: ['`range-golc` → `temperature`', '`mode-golc` → `thermostat`'],
+      note: 'Если есть питание устройства, можно дополнительно добавить `on-off-golc`.'
+    },
+    'devices.types.thermostat.ac': {
+      title: 'Кондиционер',
+      nodes: ['`on-off-golc`', '`range-golc` → `temperature`', '`mode-golc` → `thermostat`', '`mode-golc` → `fan_speed`'],
+      note: 'Дополнительно могут использоваться `toggle-golc` → `mute`, `backlight`, `oscillation` — если устройство это поддерживает.'
+    },
+    'devices.types.media_device': {
+      title: 'Мультимедиа',
+      nodes: ['`on-off-golc`', '`range-golc` → `volume`', '`toggle-golc` → `mute`', '`toggle-golc` → `pause`'],
+      note: 'Тип задаёт карточку мультимедиа, а команды появляются только от capability-нод.'
+    },
+    'devices.types.media_device.tv': {
+      title: 'Телевизор',
+      nodes: ['`on-off-golc`', '`range-golc` → `volume`', '`range-golc` → `channel`', '`mode-golc` → `input_source`', '`toggle-golc` → `mute`'],
+      note: 'Сейчас пакет поддерживает питание, громкость, канал, источник сигнала и mute. Полные кнопки ТВ-пульта (`OK`, стрелки, `Home`, `Back`) в текущем наборе нод ещё не реализованы.'
+    },
+    'devices.types.media_device.tv_box': {
+      title: 'ТВ-приставка',
+      nodes: ['`on-off-golc`', '`range-golc` → `volume`', '`mode-golc` → `input_source`', '`toggle-golc` → `mute`', '`toggle-golc` → `pause`'],
+      note: 'Для приставки чаще всего нужны питание, громкость, источник и базовые мультимедиа-команды.'
+    },
+    'devices.types.media_device.receiver': {
+      title: 'AV-ресивер',
+      nodes: ['`on-off-golc`', '`range-golc` → `volume`', '`mode-golc` → `input_source`', '`toggle-golc` → `mute`'],
+      note: 'Как и для ТВ, тип не включает команды сам по себе.'
+    },
+    'devices.types.camera': {
+      title: 'Камера',
+      nodes: ['`video-golc`'],
+      note: 'Для камеры используется video stream. Поворот камеры и дополнительные кнопки в текущем пакете отдельно не описаны.'
+    },
+    'devices.types.cooking': {
+      title: 'Кухонная техника',
+      nodes: ['`on-off-golc`', '`mode-golc`', '`range-golc` → `temperature`'],
+      note: 'Дальше capability зависит от реального прибора.'
+    },
+    'devices.types.cooking.coffee_maker': {
+      title: 'Кофемашина',
+      nodes: ['`on-off-golc`', '`mode-golc` → `coffee_mode`', '`toggle-golc` → `keep_warm`'],
+      note: 'Если кофемашина поддерживает только запуск/остановку, можно оставить один `on-off-golc`.'
+    },
+    'devices.types.cooking.kettle': {
+      title: 'Умный чайник',
+      nodes: ['`on-off-golc`', '`range-golc` → `temperature`', '`mode-golc` → `tea_mode`', '`toggle-golc` → `keep_warm`'],
+      note: 'Набор capability зависит от фактических возможностей чайника.'
+    },
+    'devices.types.cooking.multicooker': {
+      title: 'Мультиварка',
+      nodes: ['`on-off-golc`', '`mode-golc` → `multicooker_mode`', '`range-golc` → `temperature`', '`toggle-golc` → `keep_warm`'],
+      note: 'Если режимов много, они задаются через список в `mode-golc`.'
+    },
+    'devices.types.openable': {
+      title: 'Открываемое устройство',
+      nodes: ['`range-golc` → `open`'],
+      note: 'Если устройство умеет только открыть/закрыть без процентов, можно адаптировать это на уровне flow.'
+    },
+    'devices.types.openable.curtain': {
+      title: 'Шторы / жалюзи',
+      nodes: ['`range-golc` → `open`'],
+      note: 'Именно `range-golc` с `open` даёт правильное процентное открытие.'
+    },
+    'devices.types.openable.valve': {
+      title: 'Клапан / шаровой кран',
+      nodes: ['`on-off-golc` или `range-golc` → `open`'],
+      note: 'Выбирай по реальному устройству: бинарно или с процентом открытия.'
+    },
+    'devices.types.openable.door_lock': {
+      title: 'Замок двери',
+      nodes: ['`on-off-golc` или `toggle-golc` → `controls_locked`'],
+      note: 'Зависит от того, как ты моделируешь «закрыт/открыт» или «блокировка управления».'
+    },
+    'devices.types.humidifier': {
+      title: 'Увлажнитель',
+      nodes: ['`on-off-golc`', '`range-golc` → `humidity`', '`mode-golc` → `fan_speed`'],
+      note: 'Можно дополнительно подключить `toggle-golc` → `mute` или `backlight`, если устройство это поддерживает.'
+    },
+    'devices.types.purifier': {
+      title: 'Очиститель воздуха',
+      nodes: ['`on-off-golc`', '`mode-golc` → `fan_speed`', '`toggle-golc` → `ionization`'],
+      note: 'Если есть датчики качества воздуха, они оформляются отдельными `sensor-golc`.'
+    },
+    'devices.types.ventilation': {
+      title: 'Вентиляция',
+      nodes: ['`on-off-golc`', '`mode-golc` → `fan_speed`'],
+      note: 'Дополнительные функции подключаются отдельными capability-нодами.'
+    },
+    'devices.types.ventilation.fan': {
+      title: 'Вентилятор',
+      nodes: ['`on-off-golc`', '`mode-golc` → `fan_speed`', '`toggle-golc` → `oscillation`'],
+      note: 'Для вентилятора обычно хватает питания, скорости и осцилляции.'
+    },
+    'devices.types.vacuum_cleaner': {
+      title: 'Робот-пылесос',
+      nodes: ['`on-off-golc`', '`mode-golc` → `cleanup_mode`', '`mode-golc` → `work_speed`', '`toggle-golc` → `pause`'],
+      note: 'Питание/старт и режимы нужно задать отдельными нодами.'
+    },
+    'devices.types.washing_machine': {
+      title: 'Стиральная машина',
+      nodes: ['`on-off-golc`', '`mode-golc` → `program`', '`toggle-golc` → `pause`'],
+      note: 'Если поддерживается температура, её можно добавить как `range-golc`.'
+    },
+    'devices.types.dishwasher': {
+      title: 'Посудомоечная машина',
+      nodes: ['`on-off-golc`', '`mode-golc` → `program`', '`toggle-golc` → `pause`'],
+      note: 'Программы и пауза оформляются отдельно.'
+    },
+    'devices.types.iron': {
+      title: 'Утюг / парогенератор',
+      nodes: ['`on-off-golc`', '`range-golc` → `temperature`'],
+      note: 'Если устройство умеет только включение, хватит `on-off-golc`.'
+    },
+    'devices.types.sensor': {
+      title: 'Датчик',
+      nodes: ['`sensor-golc`', '`event-golc`'],
+      note: 'Для датчиков обычно не добавляют action capability. Нужны свойства и события.'
+    },
+    'devices.types.sensor.motion': {
+      title: 'Датчик движения',
+      nodes: ['`event-golc`'],
+      note: 'Для движения обычно регистрируется событие, а не команда управления.'
+    },
+    'devices.types.sensor.vibration': {
+      title: 'Датчик вибрации',
+      nodes: ['`event-golc`'],
+      note: 'Сценарий ближе к событиям, чем к управлению.'
+    },
+    'devices.types.sensor.illumination': {
+      title: 'Датчик освещённости',
+      nodes: ['`sensor-golc`'],
+      note: 'Это sensor-only устройство.'
+    },
+    'devices.types.sensor.open': {
+      title: 'Датчик открытия',
+      nodes: ['`event-golc` или `sensor-golc`'],
+      note: 'Можно моделировать как событие или как состояние открытия.'
+    },
+    'devices.types.sensor.climate': {
+      title: 'Датчик климата',
+      nodes: ['`sensor-golc`'],
+      note: 'Температура, влажность, CO2 и другие параметры задаются отдельными sensor-нодами.'
+    },
+    'devices.types.sensor.water_leak': {
+      title: 'Датчик протечки',
+      nodes: ['`event-golc`'],
+      note: 'Обычно это событие с тревожным состоянием.'
+    },
+    'devices.types.sensor.button': {
+      title: 'Датчик-кнопка',
+      nodes: ['`event-golc` → `button`'],
+      note: 'Подходящий вариант для click/double_click/long_press.'
+    },
+    'devices.types.sensor.gas': {
+      title: 'Датчик газа',
+      nodes: ['`sensor-golc` или `event-golc`'],
+      note: 'В зависимости от модели можно отдавать значение или тревожное событие.'
+    },
+    'devices.types.sensor.smoke': {
+      title: 'Датчик дыма',
+      nodes: ['`event-golc`'],
+      note: 'Чаще всего это тревожное событие.'
+    },
+    'devices.types.smart_meter': {
+      title: 'Счётчик',
+      nodes: ['`sensor-golc`'],
+      note: 'Счётчики — это свойства/показания, а не управляющие команды.'
+    },
+    'devices.types.smart_meter.cold_water': {
+      title: 'Счётчик холодной воды',
+      nodes: ['`sensor-golc`'],
+      note: 'Используй sensor-нод для передачи показаний.'
+    },
+    'devices.types.smart_meter.hot_water': {
+      title: 'Счётчик горячей воды',
+      nodes: ['`sensor-golc`'],
+      note: 'Используй sensor-нод для передачи показаний.'
+    },
+    'devices.types.smart_meter.electricity': {
+      title: 'Счётчик электроэнергии',
+      nodes: ['`sensor-golc`'],
+      note: 'Показания оформляются как свойства.'
+    },
+    'devices.types.smart_meter.gas': {
+      title: 'Счётчик газа',
+      nodes: ['`sensor-golc`'],
+      note: 'Показания оформляются как свойства.'
+    },
+    'devices.types.smart_meter.heat': {
+      title: 'Счётчик тепла',
+      nodes: ['`sensor-golc`'],
+      note: 'Показания оформляются как свойства.'
+    },
+    'devices.types.pet_drinking_fountain': {
+      title: 'Поилка для животных',
+      nodes: ['`on-off-golc`', '`sensor-golc`'],
+      note: 'Управление и показания обычно комбинируются.'
+    },
+    'devices.types.pet_feeder': {
+      title: 'Кормушка для животных',
+      nodes: ['`on-off-golc`', '`mode-golc` → `program`'],
+      note: 'Если есть сценарии кормления, их можно описать через режимы.'
+    },
+    'devices.types.other': {
+      title: 'Другое',
+      nodes: ['Подбираются вручную из `on-off-golc`, `range-golc`, `mode-golc`, `toggle-golc`, `sensor-golc`, `event-golc`, `color-golc`, `video-golc`'],
+      note: 'Тип `other` не подсказывает конкретный UI, поэтому capability нужно выбирать осознанно.'
+    }
+  };
+
+  function golcFindDeviceScheme(deviceType) {
+    var type = String(deviceType || '').trim();
+    if (GOLC_DEVICE_TYPE_SCHEMES[type]) {
+      return GOLC_DEVICE_TYPE_SCHEMES[type];
+    }
+
+    if (type.indexOf('devices.types.light') === 0) return GOLC_DEVICE_TYPE_SCHEMES['devices.types.light'];
+    if (type.indexOf('devices.types.media_device') === 0) return GOLC_DEVICE_TYPE_SCHEMES['devices.types.media_device'];
+    if (type.indexOf('devices.types.sensor') === 0) return GOLC_DEVICE_TYPE_SCHEMES['devices.types.sensor'];
+    if (type.indexOf('devices.types.smart_meter') === 0) return GOLC_DEVICE_TYPE_SCHEMES['devices.types.smart_meter'];
+    if (type.indexOf('devices.types.openable') === 0) return GOLC_DEVICE_TYPE_SCHEMES['devices.types.openable'];
+
+    return GOLC_DEVICE_TYPE_SCHEMES['devices.types.other'];
+  }
+
+  function golcRenderDeviceScheme(deviceType) {
+    var scheme = golcFindDeviceScheme(deviceType);
+    var nodesHtml = (scheme.nodes || []).map(function (item) {
+      return '<li>' + item + '</li>';
+    }).join('');
+
+    $('#golc-device-type-scheme').html(
+      '<div class="form-tips" style="margin-top:8px;">'
+      + '<b>Рекомендуемая схема для типа:</b> ' + scheme.title
+      + '<br/><br/><b>Что добавить к этому профилю устройства:</b>'
+      + '<ul style="margin:6px 0 0 18px;">' + nodesHtml + '</ul>'
+      + '<br/><b>Важно:</b> выбор <code>Тип устройства</code> задаёт иконку и UI в Яндексе, но сам по себе не добавляет команды. Команды появляются только от capability-нод.'
+      + '<br/><br/>' + scheme.note
+      + '</div>'
+    );
+  }
+
   RED.nodes.registerType('device-profile-golc', {
     category: 'config',
     defaults: {
+      userProfile:       { value: '', type: 'user-profile-golc' },
       deviceName:        { value: '', required: true },
       deviceDescription: { value: '' },
       deviceRoom:        { value: 'Комната' },
@@ -11,7 +292,9 @@
     credentials: {
       userLabel:     { type: 'text'     },
       backendUrl:    { type: 'text'     },
-      internalToken: { type: 'password' }
+      internalToken: { type: 'password' },
+      runtimeUrl:    { type: 'text'     },
+      runtimeToken:  { type: 'password' }
     },
     label: function () {
       const room = this.deviceRoom ? this.deviceRoom + ':' : '';
@@ -78,14 +361,26 @@
       });
       // Восстанавливаем сохранённое значение
       $('#node-config-input-deviceType').typedInput('value', this.deviceType || 'devices.types.light');
+      golcRenderDeviceScheme(this.deviceType || 'devices.types.light');
+
+      $('#node-config-input-deviceType').on('change input', function () {
+        golcRenderDeviceScheme($(this).val());
+      });
     }
   });
 </script>
 
 <script type="text/html" data-template-name="device-profile-golc">
   <div class="form-row">
-    <label for="node-config-input-userLabel"><i class="fa fa-user"></i> Учётные данные</label>
+    <label for="node-config-input-userProfile"><i class="fa fa-users"></i> Профиль пользователя</label>
+    <input type="text" id="node-config-input-userProfile" placeholder="user-profile-golc">
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-userLabel"><i class="fa fa-user"></i> Метка устройства</label>
     <input type="text" id="node-config-input-userLabel" placeholder="Например: golc.user@yandex.ru">
+  </div>
+  <div class="form-tips">
+    Рекомендуется выбрать <code>Профиль пользователя</code>. Поля ниже можно использовать как ручной fallback или override для старых конфигураций.
   </div>
   <div class="form-row">
     <label for="node-config-input-backendUrl"><i class="fa fa-server"></i> Адрес бэкенда</label>
@@ -94,6 +389,17 @@
   <div class="form-row">
     <label for="node-config-input-internalToken"><i class="fa fa-key"></i> Внутренний токен</label>
     <input type="password" id="node-config-input-internalToken" placeholder="local-internal-token">
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-runtimeUrl"><i class="fa fa-random"></i> Runtime URL Node-RED</label>
+    <input type="text" id="node-config-input-runtimeUrl" placeholder="Например: http://192.168.0.59:1880">
+  </div>
+  <div class="form-row">
+    <label for="node-config-input-runtimeToken"><i class="fa fa-lock"></i> Runtime token</label>
+    <input type="password" id="node-config-input-runtimeToken" placeholder="Опционально: token для /golchomelab/runtime/...">
+  </div>
+  <div class="form-tips">
+    Эти поля нужны для универсального режима с несколькими Node-RED. Если не заполнены, нода сначала пробует env этого runtime: <code>NODERED_RUNTIME_URL</code>, затем <code>NODERED_URL</code>. Токен по умолчанию берётся из <code>NODERED_TOKEN</code> / <code>INTERNAL_TOKEN</code>.
   </div>
   <hr/>
   <div class="form-row">
@@ -112,23 +418,32 @@
     <label for="node-config-input-deviceType"><i class="fa fa-list"></i> Тип устройства</label>
     <input type="text" id="node-config-input-deviceType">
   </div>
+  <div id="golc-device-type-scheme"></div>
 </script>
 
 <script type="text/html" data-help-name="device-profile-golc">
   <p>Конфигурационная нода профиля устройства для Яндекс Алисы.</p>
   <h3>Параметры</h3>
   <dl class="message-properties">
-    <dt>Учётные данные</dt>
-    <dd>Метка авторизованного пользователя (логин/email). Хранится зашифрованно.</dd>
+    <dt>Профиль пользователя</dt>
+    <dd>Ссылка на <code>user-profile-golc</code> с общими настройками пользователя/аккаунта.</dd>
+    <dt>Метка устройства</dt>
+    <dd>Необязательная подпись устройства или пользователя для наглядности.</dd>
     <dt>Адрес бэкенда</dt>
-    <dd>URL бэкенда умного дома GOLC (например <code>http://192.168.1.100:3000</code>).</dd>
+    <dd>URL бэкенда умного дома GOLC. Можно оставить как fallback/override, если профиль пользователя не задан.</dd>
     <dt>Внутренний токен</dt>
-    <dd>Токен авторизации запросов к бэкенду (<code>X-Internal-Token</code>).</dd>
+    <dd>Токен авторизации запросов к бэкенду (<code>X-Internal-Token</code>). Тоже может использоваться как fallback/override.</dd>
+    <dt>Runtime URL Node-RED</dt>
+    <dd>Адрес именно этого Node-RED, по которому backend сможет отправить action назад в runtime endpoint устройства.</dd>
+    <dt>Runtime token</dt>
+    <dd>Токен для runtime endpoint <code>/golchomelab/runtime/devices/:id/action</code>. Если не задан, используются переменные окружения Node-RED.</dd>
     <dt>Название</dt>
     <dd>Имя устройства, отображаемое в Алисе.</dd>
     <dt>Комната</dt>
     <dd>Название комнаты. Используется как метка ноды.</dd>
     <dt>Тип устройства</dt>
-    <dd>Официальный тип устройства из документации Яндекс (определяет иконку и управление в Алисе).</dd>
+    <dd>Официальный тип устройства из документации Яндекс. Он определяет иконку и карточку устройства в Алисе, но не добавляет capability автоматически.</dd>
+    <dt>Как правильно собирать устройство</dt>
+    <dd>Сначала выбери тип устройства, затем добавь отдельные capability-ноды (`on-off-golc`, `range-golc`, `mode-golc`, `toggle-golc`, `sensor-golc`, `event-golc`, `color-golc`, `video-golc`) под реальные функции устройства.</dd>
   </dl>
 </script>

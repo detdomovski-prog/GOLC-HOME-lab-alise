@@ -1,5 +1,15 @@
 # 🚀 Инструкция по развёртыванию GOLC HOME OAuth
 
+## 🔖 Текущая проверенная baseline
+
+- live backend `st112` зафиксирован на версии `1.1.0`
+- backend services:
+  - `yandex-home` → `1.1.0`
+  - `golc-oauth` → `1.1.0`
+  - `golc-nodered-api` → `1.1.0`
+- Node-RED пакет: `node-red-contrib-golc-alice 2.2.7`
+- подтверждённая рабочая формула: `backend st112 version 1.1.0 works on node-red-contrib-golc-alice 2.2.7`
+
 ## Архитектура (быстро)
 
 ```
@@ -207,6 +217,29 @@ server {
     return 301 https://$server_name$request_uri;
 }
 ```
+
+## 7️⃣ App-level proxy для `/internal/*` на публичном домене
+
+Если хочешь, чтобы все `Node-RED` указывали только `https://alice.golchomelab.kz`, а не внутренний IP backend, включи внутренний proxy до `st112`.
+
+Пример env для публичного backend:
+
+```bash
+INTERNAL_PROXY_TARGET_URL=http://192.168.0.109:3000
+```
+
+Что это даёт:
+
+- `POST /internal/registry/devices` → проксируется в основной backend;
+- `DELETE /internal/registry/devices/:id` → проксируется в основной backend;
+- `POST /internal/devices/:id/state` → проксируется в основной backend;
+- `GET /internal/devices/:id/pending-actions` → проксируется в основной backend.
+
+Важно:
+
+- proxy должен сохранять заголовки `X-Internal-Token`, `X-Owner-Id`, `X-Runtime-Url`, `X-Runtime-Token`;
+- `INTERNAL_PROXY_TARGET_URL` должен указывать именно на backend, который реально обслуживает registry/discovery;
+- не указывай `INTERNAL_PROXY_TARGET_URL` на тот же самый публичный процесс, иначе получится proxy loop.
 
 ```bash
 # Включаешь сайт

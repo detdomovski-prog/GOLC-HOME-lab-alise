@@ -14,12 +14,20 @@
  *   msg.deviceId — переопределить ID из профиля
  *
  * Исходящий msg:
- *   msg.payload    = событие (строка)
- *   msg.statusCode = HTTP статус ответа бэкенда
+ *   msg.payload         = событие (строка)
+ *   msg.commandValue    = то же унифицированное значение события
+ *   msg.backendResponse = ответ backend отдельно от значения события
+ *   msg.statusCode      = HTTP статус ответа backend
+ *
+ * Checkpoint (alwaysSuccess: false):
+ *   событие, пришедшее от Яндекса, должно подтвердиться тем же значением на входе.
  */
 
 const http  = require('http');
 const https = require('https');
+const { createCheckpointController, normalizeCheckpointMeta } = require('./lib/checkpoint');
+const { createAutoConfirmScheduler } = require('./lib/auto-confirm');
+const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -79,6 +87,23 @@ module.exports = function (RED) {
     node.instance   = config.instance || 'button';
     node.events     = config.events   || [];
     node.alwaysSuccess = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    const checkpoint = createCheckpointController(node, {
+      compare: (left, right) => String(left || '').trim() === String(right || '').trim()
+    });
+    const autoConfirm = createAutoConfirmScheduler(node, {
+      applyConfirmation: async (expectedState) => {
+        if (profile && typeof profile.updateState === 'function') {
+          const state = {};
+          state[node.instance] = expectedState;
+          await profile.updateState(state);
+        }
+      },
+      getLabel: () => resolveDeviceId({})
+    });
+
+    function getInitialState(value) {
+      return { [node.instance]: typeof value === 'string' ? value : null };
+    }
 
     function resolveDeviceId(msg) {
       if (msg.deviceId) return String(msg.deviceId).trim();
@@ -94,6 +119,70 @@ module.exports = function (RED) {
         url:   (profile.credentials.backendUrl    || 'http://localhost:3000').replace(/\/$/, ''),
         token: (profile.credentials.internalToken || 'local-internal-token')
       };
+    }
+
+    async function ensurePropertyRegistered() {
+      if (!profile || typeof profile.registerProperty !== 'function') {
+        return;
+      }
+
+      await profile.registerProperty(
+        node.id,
+        {
+          type: 'devices.properties.event',
+          retrievable: true,
+          reportable: true,
+          parameters: {
+            instance: node.instance,
+            events: node.events.map((value) => ({ value }))
+          }
+        },
+        getInitialState(null)
+      );
+    }
+
+    ensurePropertyRegistered().catch((error) => {
+      node.error(`Не удалось зарегистрировать property: ${error.message}`);
+    });
+
+    if (profile && typeof profile.registerStateListener === 'function') {
+      profile.registerStateListener(node.id, (statePatch, meta) => {
+        if (!Object.prototype.hasOwnProperty.call(statePatch || {}, node.instance)) {
+          return;
+        }
+
+        const checkpointMeta = normalizeCheckpointMeta(meta, 'backend');
+
+        const value = statePatch[node.instance];
+        if (typeof value !== 'string' || !value) {
+          return;
+        }
+
+        node.status({
+          fill: 'green',
+          shape: 'dot',
+          text: `${node.instance}: ${value} ← внешнее`
+        });
+
+        const outgoing = {
+          payload: value,
+          commandValue: value,
+          deviceId: resolveDeviceId({}),
+          instance: node.instance,
+          source: checkpointMeta.source,
+          transportSource: checkpointMeta.transportSource,
+          statePatch: { ...statePatch }
+        };
+
+        if (!node.alwaysSuccess) {
+          checkpoint.arm(value, checkpointMeta);
+          checkpoint.annotateMessage(outgoing);
+        } else if (checkpointMeta.source === 'backend') {
+          autoConfirm.schedule(value);
+        }
+
+        node.send(outgoing);
+      });
     }
 
     node.on('input', async (msg, send, done) => {
@@ -114,6 +203,22 @@ module.exports = function (RED) {
         return done(new Error(`Событие "${val}" не в списке разрешённых для ${node.instance}`));
       }
 
+      if (!node.alwaysSuccess) {
+        const confirmation = checkpoint.confirm(val);
+        if (confirmation.active && !confirmation.matched) {
+          node.status({ fill: 'yellow', shape: 'ring', text: 'ожидание подтверждения' });
+          return done(new Error(`Ожидалось подтверждение события "${confirmation.pending.expectedState}", получено "${val}".`));
+        }
+
+        if (confirmation.matched) {
+          msg.golcCheckpoint = {
+            confirmed: true,
+            expectedState: confirmation.pending.expectedState,
+            armedAt: confirmation.pending.armedAt
+          };
+        }
+      }
+
       node.status({ fill: 'blue', shape: 'dot', text: `отправка: ${val}` });
 
       try {
@@ -121,12 +226,14 @@ module.exports = function (RED) {
         state[node.instance] = val;
 
         const url = `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`;
-        const response = await requestJson(
-          'POST', url,
-          { 'X-Internal-Token': backend.token },
-          { state },
-          2000
-        );
+        const response = profile && typeof profile.updateState === 'function'
+          ? await profile.updateState(state)
+          : await requestJson(
+            'POST', url,
+            { 'X-Internal-Token': backend.token },
+            { state },
+            2000
+          );
 
         node.status({ fill: 'green', shape: 'dot', text: `${node.instance}: ${val}` });
 
@@ -149,18 +256,21 @@ module.exports = function (RED) {
           }, 1000);
         }
 
-        msg.payload    = val;
-        msg.statusCode = response.statusCode;
-        msg.backendResponse = response.body;
+        const result = normalizeBackendResult(response);
+        msg.payload = val;
+        msg.commandValue = val;
+        msg.statusCode = result.statusCode;
+        msg.backendResponse = result.backendResponse;
         sender(msg);
         done();
 
       } catch (err) {
         if (err.message === 'TIMEOUT' && node.alwaysSuccess) {
           node.status({ fill: 'yellow', shape: 'ring', text: 'авто-ответ Алисе' });
-          msg.payload       = val;
-          msg.aliceResponse = { status: 'ok' };
-          msg.statusCode    = 200;
+          attachAliceAutoResponse(msg, {
+            payload: val,
+            commandValue: val
+          });
           sender(msg);
           done();
         } else {
@@ -170,7 +280,22 @@ module.exports = function (RED) {
       }
     });
 
-    node.on('close', () => { node.status({}); });
+    node.on('close', async (removed, done) => {
+      try {
+        checkpoint.clear();
+        autoConfirm.clear();
+        if (profile && typeof profile.unregisterStateListener === 'function') {
+          profile.unregisterStateListener(node.id);
+        }
+        if (removed && profile && typeof profile.unregisterProperty === 'function') {
+          await profile.unregisterProperty(node.id);
+        }
+      } catch (error) {
+        node.debug(`Ошибка удаления property: ${error.message}`);
+      }
+      node.status({});
+      done();
+    });
   }
 
   RED.nodes.registerType('event-golc', EventGolcNode);

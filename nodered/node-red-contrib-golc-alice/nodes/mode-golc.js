@@ -11,10 +11,23 @@
  *   - проверяет что режим входит в список разрешённых
  *   - отправляет состояние в backend: POST /internal/devices/:id/state
  *   - при timeout 2 сек и включённой опции alwaysSuccess отправляет авто-ответ Алисе
+ *
+ * Исходящий msg:
+ *   msg.payload         = строковое значение режима
+ *   msg.commandValue    = то же унифицированное значение команды
+ *   msg.backendResponse = ответ backend отдельно от значения команды
+ *   msg.statusCode      = HTTP статус ответа backend
+ *
+ * Checkpoint (alwaysSuccess: false):
+ *   режим от Яндекса сначала выдаётся наружу, затем нода ждёт совпадающее
+ *   подтверждение на своём входе.
  */
 
 const http = require('http');
 const https = require('https');
+const { createCheckpointController, normalizeCheckpointMeta } = require('./lib/checkpoint');
+const { createAutoConfirmScheduler } = require('./lib/auto-confirm');
+const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -91,12 +104,34 @@ module.exports = function (RED) {
     node.instance = config.instance || 'thermostat';
     node.modes = parseModes(config.modesCsv);
     node.alwaysSuccess = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    const checkpoint = createCheckpointController(node, {
+      compare: (left, right) => String(left || '').trim() === String(right || '').trim()
+    });
+    const autoConfirm = createAutoConfirmScheduler(node, {
+      applyConfirmation: async (expectedState) => {
+        if (profile && typeof profile.updateState === 'function') {
+          const state = {};
+          state[node.instance] = expectedState;
+          await profile.updateState(state);
+        }
+      },
+      getLabel: () => resolveDeviceId({})
+    });
 
     let currentValue = null;
+    let capabilityRegistered = false;
+
+    function getInitialState(value) {
+      const initialValue = typeof value === 'string' && value ? value : node.modes[0];
+      return initialValue ? { [node.instance]: initialValue } : {};
+    }
 
     function resolveDeviceId(msg) {
       if (msg.deviceId) return String(msg.deviceId).trim();
       if (!profile) return '';
+      if (typeof profile.getDeviceId === 'function') {
+        return profile.getDeviceId();
+      }
       const room = (profile.deviceRoom || 'room').toLowerCase().replace(/\s+/g, '_');
       const name = (profile.deviceName || 'device').toLowerCase().replace(/\s+/g, '_');
       return `${room}_${name}`;
@@ -104,16 +139,89 @@ module.exports = function (RED) {
 
     function resolveBackend() {
       if (!profile) return { url: 'http://localhost:3000', token: 'local-internal-token' };
+      const credentials = profile.credentials || {};
       return {
-        url: (profile.credentials.backendUrl || 'http://localhost:3000').replace(/\/$/, ''),
-        token: profile.credentials.internalToken || 'local-internal-token'
+        url: (credentials.backendUrl || 'http://localhost:3000').replace(/\/$/, ''),
+        token: credentials.internalToken || 'local-internal-token'
       };
+    }
+
+    async function ensureCapabilityRegistered() {
+      if (!profile || typeof profile.registerCapability !== 'function') {
+        return;
+      }
+
+      if (node.modes.length < 1) {
+        return;
+      }
+
+      await profile.registerCapability(
+        node.id,
+        {
+          type: 'devices.capabilities.mode',
+          retrievable: true,
+          reportable: true,
+          parameters: {
+            instance: node.instance,
+            modes: node.modes.map((value) => ({ value }))
+          }
+        },
+        getInitialState(currentValue)
+      );
+
+      capabilityRegistered = true;
+    }
+
+    ensureCapabilityRegistered().catch((error) => {
+      capabilityRegistered = false;
+      node.error(`Не удалось зарегистрировать capability: ${error.message}`);
+    });
+
+    if (profile && typeof profile.registerStateListener === 'function') {
+      profile.registerStateListener(node.id, (statePatch, meta) => {
+        if (!Object.prototype.hasOwnProperty.call(statePatch || {}, node.instance)) {
+          return;
+        }
+
+        const checkpointMeta = normalizeCheckpointMeta(meta, 'backend');
+
+        const value = String(statePatch[node.instance] || '').trim();
+        if (!value) {
+          return;
+        }
+
+        currentValue = value;
+        node.status({
+          fill: 'green',
+          shape: 'dot',
+          text: `${node.instance}: ${value} ← Яндекс`
+        });
+
+        const outgoing = {
+          payload: value,
+          commandValue: value,
+          deviceId: resolveDeviceId({}),
+          instance: node.instance,
+          source: checkpointMeta.source,
+          transportSource: checkpointMeta.transportSource,
+          statePatch: { ...statePatch }
+        };
+
+        if (!node.alwaysSuccess) {
+          checkpoint.arm(value, checkpointMeta);
+          checkpoint.annotateMessage(outgoing);
+        } else if (checkpointMeta.source === 'backend') {
+          autoConfirm.schedule(value);
+        }
+
+        node.send(outgoing);
+      });
     }
 
     node.on('input', async (msg, send, done) => {
       const sender = send || node.send.bind(node);
-      const backend = resolveBackend();
       const deviceId = resolveDeviceId(msg);
+      let confirmedCheckpoint = false;
 
       if (!deviceId) {
         node.status({ fill: 'red', shape: 'ring', text: 'нет ID устройства' });
@@ -136,7 +244,32 @@ module.exports = function (RED) {
         return done(new Error(`Режим "${newValue}" не входит в допустимые: ${node.modes.join(', ')}`));
       }
 
-      if (newValue === currentValue) {
+      if (!capabilityRegistered) {
+        try {
+          await ensureCapabilityRegistered();
+        } catch (error) {
+          node.warn(`Повторная регистрация capability не удалась: ${error.message}`);
+        }
+      }
+
+      if (!node.alwaysSuccess) {
+        const confirmation = checkpoint.confirm(newValue);
+        if (confirmation.active && !confirmation.matched) {
+          node.status({ fill: 'yellow', shape: 'ring', text: 'ожидание подтверждения' });
+          return done(new Error(`Ожидалось подтверждение режима "${confirmation.pending.expectedState}", получено "${newValue}".`));
+        }
+
+        if (confirmation.matched) {
+          confirmedCheckpoint = true;
+          msg.golcCheckpoint = {
+            confirmed: true,
+            expectedState: confirmation.pending.expectedState,
+            armedAt: confirmation.pending.armedAt
+          };
+        }
+      }
+
+      if (newValue === currentValue && !confirmedCheckpoint) {
         node.debug('Режим не изменился, отправка пропущена');
         return done();
       }
@@ -147,30 +280,34 @@ module.exports = function (RED) {
         const state = {};
         state[node.instance] = newValue;
 
-        const url = `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`;
-        const response = await requestJson(
-          'POST',
-          url,
-          { 'X-Internal-Token': backend.token },
-          { state },
-          2000
-        );
+        const response = profile && typeof profile.updateState === 'function'
+          ? await profile.updateState(state)
+          : await requestJson(
+            'POST',
+            `${resolveBackend().url}/internal/devices/${encodeURIComponent(deviceId)}/state`,
+            { 'X-Internal-Token': resolveBackend().token },
+            { state },
+            2000
+          );
 
         currentValue = newValue;
         node.status({ fill: 'green', shape: 'dot', text: `${node.instance}: ${newValue}` });
 
+        const result = normalizeBackendResult(response);
         msg.payload = newValue;
-        msg.statusCode = response.statusCode;
-        msg.backendResponse = response.body;
+        msg.commandValue = newValue;
+        msg.statusCode = result.statusCode;
+        msg.backendResponse = result.backendResponse;
         sender(msg);
         done();
       } catch (error) {
         if (error.message === 'TIMEOUT' && node.alwaysSuccess) {
           currentValue = newValue;
           node.status({ fill: 'yellow', shape: 'ring', text: 'авто-ответ Алисе' });
-          msg.payload = newValue;
-          msg.statusCode = 200;
-          msg.aliceResponse = { status: 'ok' };
+          attachAliceAutoResponse(msg, {
+            payload: newValue,
+            commandValue: newValue
+          });
           sender(msg);
           done();
         } else {
@@ -180,8 +317,21 @@ module.exports = function (RED) {
       }
     });
 
-    node.on('close', () => {
+    node.on('close', async (removed, done) => {
+      try {
+        checkpoint.clear();
+        autoConfirm.clear();
+        if (profile && typeof profile.unregisterStateListener === 'function') {
+          profile.unregisterStateListener(node.id);
+        }
+        if (removed && profile && typeof profile.unregisterCapability === 'function') {
+          await profile.unregisterCapability(node.id);
+        }
+      } catch (error) {
+        node.debug(`Ошибка удаления capability: ${error.message}`);
+      }
       node.status({});
+      done();
     });
   }
 

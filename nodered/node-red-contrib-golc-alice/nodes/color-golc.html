@@ -183,6 +183,9 @@
     <input type="checkbox" id="node-input-alwaysSuccess" style="display: inline-block; width: 20px; margin-right: 10px;">
     <label for="node-input-alwaysSuccess" style="width: auto;">Авто-ответ Алисе при таймауте</label>
   </div>
+  <div class="form-row" style="margin-left:120px; margin-top:-4px;">
+    <small style="color:#aaa;">Если выключено — цвет / температура / сцена от Яндекса должны подтвердиться тем же значением на входе.</small>
+  </div>
 </script>
 
 <script type="text/x-red" data-help-name="color-golc">
@@ -254,6 +257,22 @@
     </dt>
     <dd>Название сцены при активации; null если другое значение отправлено</dd>
   </dl>
+
+  <p>Для любого непустого выходного сообщения дополнительно доступны поля:</p>
+  <dl class="message-properties">
+    <dt>commandValue <span class="property-type">object | number | string</span></dt>
+    <dd>То же значение, что ушло в <code>payload</code>, но в унифицированном поле для action-нод.</dd>
+    <dt>backendResponse <span class="property-type">object</span></dt>
+    <dd>Ответ backend отдельно от значения команды.</dd>
+    <dt>statusCode <span class="property-type">number</span></dt>
+    <dd>HTTP-статус ответа backend.</dd>
+  </dl>
+
+  <h3>Подтверждение от устройства</h3>
+  <p>
+    Если авто-ответ выключен, команда от Яндекса сначала выходит на соответствующий порт,
+    после чего нода ждёт такое же значение на входе как подтверждение от устройства.
+  </p>
 
   <h3>Примеры</h3>
   <pre>

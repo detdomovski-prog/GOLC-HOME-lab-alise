@@ -16,12 +16,21 @@
  *   Порт 2: Сцена (строка) при изменении
  *
  * Исходящий msg:
- *   msg.payload    = отправленное значение
- *   msg.statusCode = HTTP статус ответа бэкенда
+ *   msg.payload         = отправленное значение на соответствующем выходе
+ *   msg.commandValue    = то же унифицированное значение команды
+ *   msg.backendResponse = ответ backend отдельно от значения команды
+ *   msg.statusCode      = HTTP статус ответа backend
+ *
+ * Checkpoint (alwaysSuccess: false):
+ *   цвет/температура/сцена от Яндекса сначала выходят из ноды, затем нода ждёт
+ *   совпадающее подтверждение на входе.
  */
 
 const http  = require('http');
 const https = require('https');
+const { createCheckpointController, normalizeCheckpointMeta, safeClone } = require('./lib/checkpoint');
+const { createAutoConfirmScheduler } = require('./lib/auto-confirm');
+const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -85,6 +94,32 @@ module.exports = function (RED) {
     node.tempMax         = Math.min(9000, parseInt(config.tempMax) || 9000);
     node.scenes          = config.scenes || [];
     node.alwaysSuccess   = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    const checkpoint = createCheckpointController(node, {
+      compare: (left, right) => JSON.stringify(left) === JSON.stringify(right)
+    });
+    const autoConfirm = createAutoConfirmScheduler(node, {
+      applyConfirmation: async (expectedState) => {
+        if (!profile || typeof profile.updateState !== 'function' || !expectedState || typeof expectedState !== 'object') {
+          return;
+        }
+
+        const state = {};
+        if (expectedState.kind === 'rgb') {
+          state.rgb = rgbToNumber(expectedState.value || {});
+        } else if (expectedState.kind === 'hsv') {
+          state.hsv = safeClone(expectedState.value);
+        } else if (expectedState.kind === 'temperature_k') {
+          state.temperature_k = Number(expectedState.value);
+        } else if (expectedState.kind === 'scene') {
+          state.scene = String(expectedState.value || '').trim();
+        }
+
+        if (Object.keys(state).length > 0) {
+          await profile.updateState(state);
+        }
+      },
+      getLabel: () => resolveDeviceId({})
+    });
 
     // Кэш последних значений для защиты от дублирования
     let lastRgbValue  = null;
@@ -96,6 +131,10 @@ module.exports = function (RED) {
       'jungle', 'movie', 'neon', 'night', 'ocean', 'party',
       'reading', 'rest', 'romance', 'siren', 'sunrise', 'sunset'
     ];
+
+    function getInitialState() {
+      return {};
+    }
 
     function resolveDeviceId(msg) {
       if (msg.deviceId) return String(msg.deviceId).trim();
@@ -111,6 +150,128 @@ module.exports = function (RED) {
         url:   (profile.credentials.backendUrl    || 'http://localhost:3000').replace(/\/$/, ''),
         token: (profile.credentials.internalToken || 'local-internal-token')
       };
+    }
+
+    async function ensureCapabilityRegistered() {
+      if (!profile || typeof profile.registerCapability !== 'function') {
+        return;
+      }
+
+      const parameters = {};
+      if (!node.colorSupport && !node.tempSupport && node.scenes.length < 1) {
+        throw new Error('Хотя бы один параметр color_setting должен быть включён');
+      }
+
+      if (node.colorSupport) {
+        parameters.color_model = node.scheme;
+      }
+
+      if (node.tempSupport) {
+        parameters.temperature_k = {
+          min: node.tempMin,
+          max: node.tempMax
+        };
+      }
+
+      if (node.scenes.length > 0) {
+        parameters.color_scene = {
+          scenes: node.scenes
+            .filter((scene) => VALID_SCENES.includes(scene))
+            .map((scene) => ({ id: scene }))
+        };
+      }
+
+      await profile.registerCapability(
+        node.id,
+        {
+          type: 'devices.capabilities.color_setting',
+          retrievable: true,
+          reportable: true,
+          parameters
+        },
+        getInitialState()
+      );
+    }
+
+    ensureCapabilityRegistered().catch((error) => {
+      node.error(`Не удалось зарегистрировать capability: ${error.message}`);
+    });
+
+    if (profile && typeof profile.registerStateListener === 'function') {
+      profile.registerStateListener(node.id, (statePatch, meta) => {
+        const checkpointMeta = normalizeCheckpointMeta(meta, 'backend');
+        const outmsgs = [null, null, null];
+        let statusText = '';
+
+        if (Object.prototype.hasOwnProperty.call(statePatch || {}, 'rgb')) {
+          const rgbValue = Number(statePatch.rgb);
+          if (Number.isFinite(rgbValue)) {
+            lastRgbValue = rgbValue;
+            outmsgs[0] = { payload: numberToRgb(rgbValue) };
+            statusText = `RGB ← Яндекс`;
+          }
+        } else if (Object.prototype.hasOwnProperty.call(statePatch || {}, 'hsv')) {
+          const hsvValue = statePatch.hsv;
+          if (hsvValue && typeof hsvValue === 'object') {
+            lastRgbValue = hsvValue;
+            outmsgs[0] = { payload: hsvValue };
+            statusText = `HSV ← Яндекс`;
+          }
+        }
+
+        if (Object.prototype.hasOwnProperty.call(statePatch || {}, 'temperature_k')) {
+          const temperatureValue = Number(statePatch.temperature_k);
+          if (Number.isFinite(temperatureValue)) {
+            lastTempValue = temperatureValue;
+            outmsgs[1] = { payload: temperatureValue };
+            statusText = `Темп: ${temperatureValue}K ← Яндекс`;
+          }
+        }
+
+        if (Object.prototype.hasOwnProperty.call(statePatch || {}, 'scene')) {
+          const sceneValue = String(statePatch.scene || '').trim();
+          if (sceneValue) {
+            lastSceneValue = sceneValue;
+            outmsgs[2] = { payload: sceneValue };
+            statusText = `Сцена: ${sceneValue} ← Яндекс`;
+          }
+        }
+
+        if (outmsgs.some(Boolean)) {
+          let expectedCheckpointState = null;
+
+          if (outmsgs[0]) {
+            expectedCheckpointState = Object.prototype.hasOwnProperty.call(statePatch || {}, 'hsv')
+              ? { kind: 'hsv', value: safeClone(statePatch.hsv) }
+              : { kind: 'rgb', value: safeClone(outmsgs[0].payload) };
+          } else if (outmsgs[1]) {
+            expectedCheckpointState = { kind: 'temperature_k', value: Number(statePatch.temperature_k) };
+          } else if (outmsgs[2]) {
+            expectedCheckpointState = { kind: 'scene', value: String(statePatch.scene || '').trim() };
+          }
+
+          if (!node.alwaysSuccess && expectedCheckpointState) {
+            checkpoint.arm(expectedCheckpointState, checkpointMeta);
+          } else if (node.alwaysSuccess && checkpointMeta.source === 'backend' && expectedCheckpointState) {
+            autoConfirm.schedule(expectedCheckpointState);
+          }
+
+          node.status({ fill: 'green', shape: 'dot', text: statusText || 'color ← Яндекс' });
+          outmsgs.forEach((item) => {
+            if (item) {
+              item.commandValue = safeClone(item.payload);
+              item.deviceId = resolveDeviceId({});
+              item.source = checkpointMeta.source;
+              item.transportSource = checkpointMeta.transportSource;
+              item.statePatch = { ...statePatch };
+              if (!node.alwaysSuccess) {
+                checkpoint.annotateMessage(item);
+              }
+            }
+          });
+          node.send(outmsgs);
+        }
+      });
     }
 
     // Преобразование RGB объекта в 24-bit число
@@ -144,6 +305,8 @@ module.exports = function (RED) {
       const outmsgs = [null, null, null]; // [color, temperature, scene]
       let stateToSend = null;
       let displayText = '';
+      let checkpointState = null;
+      const hasPendingCheckpoint = !node.alwaysSuccess && checkpoint.isActive();
 
       try {
         // Определяем тип входящего значения и валидируем
@@ -155,7 +318,7 @@ module.exports = function (RED) {
               return done(new Error('Поддержка RGB отключена в конфигурации'));
             }
             const rgbNum = rgbToNumber(payload);
-            if (rgbNum === lastRgbValue) {
+            if (rgbNum === lastRgbValue && !hasPendingCheckpoint) {
               node.debug('RGB значение не изменилось');
               return done();
             }
@@ -163,6 +326,7 @@ module.exports = function (RED) {
             outmsgs[0] = { payload };
             lastRgbValue = rgbNum;
             displayText = `RGB(${payload.r},${payload.g},${payload.b})`;
+            checkpointState = { kind: 'rgb', value: safeClone(payload) };
           }
           // Проверяем HSV объект
           else if ('h' in payload && 's' in payload && 'v' in payload) {
@@ -170,7 +334,7 @@ module.exports = function (RED) {
               node.status({ fill: 'yellow', shape: 'ring', text: 'HSV отключён' });
               return done(new Error('Поддержка HSV отключена в конфигурации'));
             }
-            if (JSON.stringify(payload) === JSON.stringify(lastRgbValue)) {
+            if (JSON.stringify(payload) === JSON.stringify(lastRgbValue) && !hasPendingCheckpoint) {
               node.debug('HSV значение не изменилось');
               return done();
             }
@@ -178,6 +342,7 @@ module.exports = function (RED) {
             outmsgs[0] = { payload };
             lastRgbValue = payload;
             displayText = `HSV(${payload.h}°,${payload.s}%,${payload.v}%)`;
+            checkpointState = { kind: 'hsv', value: safeClone(payload) };
           } else {
             node.status({ fill: 'yellow', shape: 'ring', text: 'неверный объект' });
             return done(new Error('RGB объект требует {r,g,b} или HSV требует {h,s,v}'));
@@ -194,7 +359,7 @@ module.exports = function (RED) {
             node.status({ fill: 'yellow', shape: 'ring', text: `${temp}K вне диапазона` });
             return done(new Error(`Температура ${temp}K вне диапазона [${node.tempMin}, ${node.tempMax}]`));
           }
-          if (temp === lastTempValue) {
+          if (temp === lastTempValue && !hasPendingCheckpoint) {
             node.debug('Температура не изменилась');
             return done();
           }
@@ -202,6 +367,7 @@ module.exports = function (RED) {
           outmsgs[1] = { payload: temp };
           lastTempValue = temp;
           displayText = `Темп: ${temp}K`;
+          checkpointState = { kind: 'temperature_k', value: temp };
         }
         // Строка = сцена
         else if (typeof payload === 'string') {
@@ -214,7 +380,7 @@ module.exports = function (RED) {
             node.status({ fill: 'yellow', shape: 'ring', text: 'сцена не в списке' });
             return done(new Error(`Сцена "${scene}" не в списке разрешённых`));
           }
-          if (scene === lastSceneValue) {
+          if (scene === lastSceneValue && !hasPendingCheckpoint) {
             node.debug('Сцена не изменилась');
             return done();
           }
@@ -222,29 +388,53 @@ module.exports = function (RED) {
           outmsgs[2] = { payload: scene };
           lastSceneValue = scene;
           displayText = `Сцена: ${scene}`;
+          checkpointState = { kind: 'scene', value: scene };
         } else {
           node.status({ fill: 'yellow', shape: 'ring', text: 'неверный тип' });
           return done(new Error(`Неподдерживаемый тип payload: ${typeof payload}`));
         }
 
+        if (!node.alwaysSuccess) {
+          const confirmation = checkpoint.confirm(checkpointState);
+          if (confirmation.active && !confirmation.matched) {
+            node.status({ fill: 'yellow', shape: 'ring', text: 'ожидание подтверждения' });
+            return done(new Error('Подтверждение от устройства не совпадает с ожидаемым color checkpoint.'));
+          }
+
+          if (confirmation.matched) {
+            msg.golcCheckpoint = {
+              confirmed: true,
+              expectedState: confirmation.pending.expectedState,
+              armedAt: confirmation.pending.armedAt
+            };
+          }
+        }
+
         node.status({ fill: 'blue', shape: 'dot', text: `отправка... ${displayText}` });
 
         // Отправляем на бэкенд
-        const url = `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`;
-        const response = await requestJson(
-          'POST', url,
-          { 'X-Internal-Token': backend.token },
-          { state: stateToSend },
-          2000
-        );
+        const response = profile && typeof profile.updateState === 'function'
+          ? await profile.updateState(stateToSend)
+          : await requestJson(
+            'POST',
+            `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`,
+            { 'X-Internal-Token': backend.token },
+            { state: stateToSend },
+            2000
+          );
 
         node.status({ fill: 'green', shape: 'dot', text: displayText });
 
         // Отправляем на выходы (с инфо о статусе)
+        const result = normalizeBackendResult(response);
         outmsgs.forEach((m, idx) => {
           if (m) {
-            m.statusCode = response.statusCode;
-            m.backendResponse = response.body;
+            m.commandValue = safeClone(m.payload);
+            m.statusCode = result.statusCode;
+            m.backendResponse = result.backendResponse;
+            if (msg.golcCheckpoint) {
+              m.golcCheckpoint = safeClone(msg.golcCheckpoint);
+            }
           }
         });
         sender(outmsgs);
@@ -255,8 +445,10 @@ module.exports = function (RED) {
           node.status({ fill: 'yellow', shape: 'ring', text: `авто-ответ ${displayText}` });
           outmsgs.forEach((m, idx) => {
             if (m) {
-              m.statusCode = 200;
-              m.aliceResponse = { status: 'ok' };
+              attachAliceAutoResponse(m, {
+                payload: safeClone(m.payload),
+                commandValue: safeClone(m.payload)
+              });
             }
           });
           sender(outmsgs);
@@ -268,7 +460,22 @@ module.exports = function (RED) {
       }
     });
 
-    node.on('close', () => { node.status({}); });
+    node.on('close', async (removed, done) => {
+      try {
+        checkpoint.clear();
+        autoConfirm.clear();
+        if (profile && typeof profile.unregisterStateListener === 'function') {
+          profile.unregisterStateListener(node.id);
+        }
+        if (removed && profile && typeof profile.unregisterCapability === 'function') {
+          await profile.unregisterCapability(node.id);
+        }
+      } catch (error) {
+        node.debug(`Ошибка удаления capability: ${error.message}`);
+      }
+      node.status({});
+      done();
+    });
   }
 
   RED.nodes.registerType('color-golc', ColorGolcNode);
