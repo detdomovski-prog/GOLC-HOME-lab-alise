@@ -1,0 +1,46 @@
+<script type="text/javascript">
+  RED.nodes.registerType('auto-response-golc', {
+    category: 'golchomelab',
+    color: '#22c55e',
+    defaults: {},
+    inputs: 1,
+    outputs: 2,
+    icon: 'golc.png',
+    paletteLabel: 'авто-ответ',
+    label: function () {
+      return 'авто-ответ';
+    }
+  });
+</script>
+
+<script type="text/html" data-template-name="auto-response-golc">
+  <div class="form-row" style="color:#666; line-height:1.5;">
+    Нода не требует настроек.<br>
+    На вход принимает сообщение с <code>msg.golcCheckpoint.awaitingConfirmation</code>.<br>
+    Выход 1 — команда <code>virtual-device-command</code>.<br>
+    Выход 2 — подтверждение <code>virtual-device-feedback</code>.
+  </div>
+</script>
+
+<script type="text/html" data-help-name="auto-response-golc">
+  <p>Нода автоматического ответа без настроек.</p>
+
+  <h3>Как работает</h3>
+  <p>
+    Если во входящем сообщении есть <code>msg.golcCheckpoint.awaitingConfirmation</code>,
+    нода автоматически формирует два сообщения через небольшую задержку.
+  </p>
+
+  <h3>Выходы</h3>
+  <ol>
+    <li><code>virtual-device-command</code></li>
+    <li><code>virtual-device-feedback</code></li>
+  </ol>
+
+  <h3>Используемые поля</h3>
+  <ul>
+    <li><code>msg.commandValue</code> или <code>msg.payload</code> — значение команды</li>
+    <li><code>msg.deviceId</code> — идентификатор устройства</li>
+    <li><code>msg.transportSource</code> / <code>msg.source</code> — источник транспорта</li>
+  </ul>
+</script>
