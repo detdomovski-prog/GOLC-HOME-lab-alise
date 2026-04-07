@@ -171,6 +171,7 @@ module.exports = function (RED) {
     let pendingPollTimer = null;
     let pendingPollActive = false;
     let registrationKeepaliveTimer = null;
+    const initialDefinitionSyncTimers = [];
     let isClosing = false;
     let lastKnownOwnerId = '';
     let lastKnownBackendConfig = null;
@@ -552,6 +553,37 @@ module.exports = function (RED) {
       }
     };
 
+    const clearInitialDefinitionSyncTimers = () => {
+      while (initialDefinitionSyncTimers.length > 0) {
+        const timer = initialDefinitionSyncTimers.pop();
+        if (timer) {
+          clearTimeout(timer);
+        }
+      }
+    };
+
+    const scheduleInitialDefinitionSync = () => {
+      clearInitialDefinitionSyncTimers();
+
+      [500, 1500, 4000].forEach((delayMs) => {
+        const timer = setTimeout(() => {
+          if (isClosing || !hasRegisteredFeatures()) {
+            return;
+          }
+
+          queueDeviceDefinitionSync().catch((error) => {
+            node.debug(`Ошибка initial definition sync для ${this.getDeviceId()}: ${error.message}`);
+          });
+        }, delayMs);
+
+        if (timer && typeof timer.unref === 'function') {
+          timer.unref();
+        }
+
+        initialDefinitionSyncTimers.push(timer);
+      });
+    };
+
     const forceDeleteDeviceRegistration = async () => {
       const backend = lastKnownBackendConfig || this.getBackendConfig();
       const ownerId = String(this.getOwnerId() || lastKnownOwnerId || '').trim();
@@ -774,10 +806,12 @@ module.exports = function (RED) {
     runtimeDevices.set(this.getDeviceId(), this);
     ensurePendingPoll();
     ensureRegistrationKeepalive();
+    scheduleInitialDefinitionSync();
     node.log(`[golc] device profile active for ${this.getDeviceId()}`);
 
     this.on('close', async (removed, done) => {
       isClosing = true;
+      clearInitialDefinitionSyncTimers();
       if (pendingPollTimer) {
         clearInterval(pendingPollTimer);
         pendingPollTimer = null;

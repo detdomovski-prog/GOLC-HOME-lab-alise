@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.1.32 (2026-04-07)
+
+### 🔁 Early room sync retry after reassignment
+
+- `device-profile-golc` теперь делает ранние повторные definition sync после старта/деплоя, чтобы обновлённая `deviceRoom` быстрее дошла до backend registry и discovery;
+- стабильный `deviceId`, добавленный в `1.1.31`, сохранён, а новый фикс нацелен именно на обновление комнаты существующего устройства в Яндексе;
+- regression test `scripts/test-device-room-reassign.js` дополнен проверкой раннего sync retry расписания.
+- полный журнал реализации и live-проверок зафиксирован в `docs/reports/2026-04-07-room-update-implementation-log.md`.
+
 ## 1.1.31 (2026-04-07)
 
 ### 🏠 Stable device ID on room reassignment

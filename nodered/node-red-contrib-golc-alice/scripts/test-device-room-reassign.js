@@ -58,10 +58,13 @@ async function closeNode(node) {
 
 async function main() {
   const deviceProfileHtml = read(path.join('nodes', 'device-profile-golc.html'));
+  const deviceProfileJs = read(path.join('nodes', 'device-profile-golc.js'));
   assert(deviceProfileHtml.includes("deviceId:          { value: '' }"), 'device-profile-golc should persist a hidden deviceId field');
   assert(deviceProfileHtml.includes('id="node-config-input-deviceId"'), 'device-profile-golc template should contain hidden deviceId input');
   assert(deviceProfileHtml.includes('oneditsave: function ()'), 'device-profile-golc should initialize deviceId during save');
   assert(deviceProfileHtml.includes('golcBuildLegacyDeviceId('), 'device-profile-golc should preserve legacy id on first save');
+  assert(deviceProfileJs.includes('scheduleInitialDefinitionSync'), 'device-profile-golc should schedule an early definition sync after deploy');
+  assert(deviceProfileJs.includes('[500, 1500, 4000]'), 'device-profile-golc should retry early definition sync before keepalive');
 
   const factory = require(path.join(__dirname, '..', 'nodes', 'device-profile-golc.js'));
   const RED = createRed();
