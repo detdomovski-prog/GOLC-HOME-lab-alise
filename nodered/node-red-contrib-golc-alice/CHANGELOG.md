@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.1.31 (2026-04-07)
+
+### 🏠 Stable device ID on room reassignment
+
+- `device-profile-golc` теперь сохраняет стабильный внутренний `deviceId`, который больше не зависит от текущей комнаты устройства;
+- при смене `deviceRoom` устройство переиспользует тот же `id` в backend registry и в Яндексе должно обновляться как существующее устройство, а не импортироваться как новое;
+- добавлен regression test `scripts/test-device-room-reassign.js`, который проверяет сценарий: одна нода, смена комнаты, тот же `deviceId`.
+
 ## 1.1.30 (2026-04-07)
 
 ### 👥 Multi-user hosted auth handshake restore

@@ -280,10 +280,17 @@
     );
   }
 
+  function golcBuildLegacyDeviceId(name, room) {
+    var normalizedRoom = String(room || 'room').trim().toLowerCase().replace(/\s+/g, '_');
+    var normalizedName = String(name || 'device').trim().toLowerCase().replace(/\s+/g, '_');
+    return normalizedRoom + '_' + normalizedName;
+  }
+
   RED.nodes.registerType('device-profile-golc', {
     category: 'config',
     defaults: {
       userProfile:       { value: '', type: 'user-profile-golc' },
+      deviceId:          { value: '' },
       deviceName:        { value: '', required: true },
       deviceDescription: { value: '' },
       deviceRoom:        { value: 'Комната' },
@@ -363,14 +370,34 @@
       $('#node-config-input-deviceType').typedInput('value', this.deviceType || 'devices.types.light');
       golcRenderDeviceScheme(this.deviceType || 'devices.types.light');
 
+      if (!$('#node-config-input-deviceId').val()) {
+        $('#node-config-input-deviceId').val(String(this.deviceId || ''));
+      }
+
       $('#node-config-input-deviceType').on('change input', function () {
         golcRenderDeviceScheme($(this).val());
       });
+    },
+    oneditsave: function () {
+      var currentDeviceId = String($('#node-config-input-deviceId').val() || '').trim();
+      if (currentDeviceId) {
+        return;
+      }
+
+      $('#node-config-input-deviceId').val(
+        String(
+          golcBuildLegacyDeviceId(
+            $('#node-config-input-deviceName').val(),
+            $('#node-config-input-deviceRoom').val()
+          )
+        ).trim()
+      );
     }
   });
 </script>
 
 <script type="text/html" data-template-name="device-profile-golc">
+  <input type="hidden" id="node-config-input-deviceId">
   <div class="form-row">
     <label for="node-config-input-userProfile"><i class="fa fa-users"></i> Профиль пользователя</label>
     <input type="text" id="node-config-input-userProfile" placeholder="user-profile-golc">
@@ -441,6 +468,8 @@
     <dd>Имя устройства, отображаемое в Алисе.</dd>
     <dt>Комната</dt>
     <dd>Название комнаты. Используется как метка ноды.</dd>
+    <dt>Внутренний ID устройства</dt>
+    <dd>Сохраняется скрыто при первом сохранении ноды и дальше остаётся постоянным. Благодаря этому смена комнаты или имени не создаёт новое устройство в Яндексе, а обновляет уже существующее.</dd>
     <dt>Тип устройства</dt>
     <dd>Официальный тип устройства из документации Яндекс. Он определяет иконку и карточку устройства в Алисе, но не добавляет capability автоматически.</dd>
     <dt>Как правильно собирать устройство</dt>

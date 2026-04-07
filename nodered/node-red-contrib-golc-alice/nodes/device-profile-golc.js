@@ -159,6 +159,7 @@ module.exports = function (RED) {
     this.deviceDescription = config.deviceDescription || '';
     this.deviceRoom = config.deviceRoom || 'Комната';
     this.deviceType = config.deviceType || 'devices.types.light';
+    this.deviceId = String(config.deviceId || '').trim();
     this.userProfile = config.userProfile || '';
 
     const capabilityRegistry = new Map();
@@ -175,6 +176,10 @@ module.exports = function (RED) {
     let lastKnownBackendConfig = null;
 
     this.getDeviceId = () => {
+      if (this.deviceId) {
+        return this.deviceId;
+      }
+
       const room = (this.deviceRoom || 'room').toLowerCase().replace(/\s+/g, '_');
       const name = (this.deviceName || 'device').toLowerCase().replace(/\s+/g, '_');
       return `${room}_${name}`;
