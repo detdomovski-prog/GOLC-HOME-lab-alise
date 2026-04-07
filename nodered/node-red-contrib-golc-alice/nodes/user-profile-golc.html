@@ -1,3 +1,6 @@
+<!-- GET COMMENT 1.1.30: подробное описание one-click/multi-user авторизации,
+     что было изменено, что добавлено и зачем, находится в
+     `f:\proekttt\skecch\GOLCHOMElab\reliiz\1.1.30.md`. -->
 <script type="text/javascript">
   RED.nodes.registerType('user-profile-golc', {
     category: 'config',
@@ -18,6 +21,8 @@
     oneditprepare: function () {
       let activeFlowId = '';
       let verificationUrl = '';
+      let activeMode = '';
+      let autoFinishTimer = null;
 
       function normalizeUrl(value) {
         return String(value || '').trim().replace(/\/$/, '');
@@ -52,10 +57,6 @@
         $('#node-config-input-backendUrl').val('https://alice.golchomelab.kz');
       }
 
-      if (!$('#node-config-input-internalToken').val()) {
-        $('#node-config-input-internalToken').val('local-internal-token');
-      }
-
       $('#node-config-input-backendUrl').on('input change', renderBackendHints);
       $('#node-config-input-internalToken').on('input change', renderBackendHints);
 
@@ -74,6 +75,67 @@
         $('#user-profile-golc-auth-btn').prop('disabled', busy);
         $('#user-profile-golc-submit-btn').prop('disabled', busy);
         $('#user-profile-golc-open-btn').prop('disabled', busy || !verificationUrl);
+      }
+
+      function stopAutoFinishPolling() {
+        if (autoFinishTimer) {
+          window.clearInterval(autoFinishTimer);
+          autoFinishTimer = null;
+        }
+      }
+
+      function applyAuthResult(data) {
+        const preferredAccessToken = data.runtime_access_token || data.access_token || '';
+        $('#node-config-input-accessToken').val(preferredAccessToken).trigger('change');
+        $('#node-config-input-userId').val(data.id || '').trigger('change');
+        if (!$('#node-config-input-userLabel').val() && data.email) {
+          $('#node-config-input-userLabel').val(data.email);
+        }
+        if (!$('#node-config-input-profileName').val() && data.id) {
+          $('#node-config-input-profileName').val(data.id);
+        }
+        $('#user-profile-golc-result').text(data.id ? `Успешно ✅ ${data.id}` : 'Успешно ✅');
+        $('#user-profile-golc-code-form').slideUp(200);
+        RED.notify('Авторизация успешна. Данные подтянулись автоматически.', { type: 'success' });
+      }
+
+      function finishAuth(options) {
+        const opts = options || {};
+        if (!activeFlowId) {
+          return $.Deferred().reject({ responseJSON: { error: 'Сессия авторизации не найдена. Нажмите Yandex Authentication снова.' } }).promise();
+        }
+
+        return $.ajax({
+          url: adminUrl('/golchomelab/auth/easy/finish'),
+          type: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          data: JSON.stringify({ flowId: activeFlowId, code: $('#user-profile-golc-code').val() }),
+          dataType: 'json'
+        }).done(function (data) {
+          if (!data || !data.ok) {
+            return;
+          }
+
+          stopAutoFinishPolling();
+          applyAuthResult(data);
+        }).fail(function (xhr) {
+          const err = (xhr && xhr.responseJSON && xhr.responseJSON.error) || (xhr && xhr.responseText) || 'Ошибка submit';
+          if (opts.silentPending && /no_linked_account|authorization_pending|Авторизация не завершена/i.test(err)) {
+            return;
+          }
+          if (opts.silentPending && xhr && xhr.status === 404) {
+            return;
+          }
+          stopAutoFinishPolling();
+          RED.notify(err, { type: 'error' });
+        });
+      }
+
+      function startAutoFinishPolling() {
+        stopAutoFinishPolling();
+        autoFinishTimer = window.setInterval(function () {
+          finishAuth({ silentPending: true });
+        }, 2000);
       }
 
       $('#user-profile-golc-auth-btn').on('click', function (event) {
@@ -100,6 +162,7 @@
           }
 
           activeFlowId = data.flowId || '';
+          activeMode = data.mode || '';
           const userCode = data.user_code || '';
           verificationUrl = data.verification_url_with_code || data.verification_url || '';
 
@@ -109,7 +172,11 @@
           $('#user-profile-golc-open-btn').prop('disabled', !verificationUrl);
 
           if (data.mode === 'backend-code') {
-            RED.notify(data.hint || 'Открой Яндекс, авторизуйся и затем нажми Submit.', { type: 'success' });
+            if (verificationUrl) {
+              window.open(verificationUrl, '_blank');
+            }
+            startAutoFinishPolling();
+            RED.notify(data.hint || 'Открой Яндекс. После входа данные подтянутся автоматически.', { type: 'success' });
           } else {
             RED.notify('Код получен. Открой Яндекс, подтверди доступ и нажми Submit.', { type: 'success' });
           }
@@ -138,40 +205,29 @@
         }
 
         setBusy(true);
-        $.ajax({
-          url: adminUrl('/golchomelab/auth/easy/finish'),
-          type: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          data: JSON.stringify({ flowId: activeFlowId, code: $('#user-profile-golc-code').val() }),
-          dataType: 'json'
-        }).done(function (data) {
-          if (!data || !data.ok) {
-            RED.notify((data && data.error) || 'Ошибка подтверждения входа', { type: 'error' });
-            return;
-          }
-
-          $('#node-config-input-accessToken').val(data.access_token || '').trigger('change');
-          $('#node-config-input-userId').val(data.id || '').trigger('change');
-          if (!$('#node-config-input-userLabel').val() && data.email) {
-            $('#node-config-input-userLabel').val(data.email);
-          }
-          if (!$('#node-config-input-profileName').val() && data.id) {
-            $('#node-config-input-profileName').val(data.id);
-          }
-          $('#user-profile-golc-result').text(data.id ? `Успешно ✅ ${data.id}` : 'Успешно ✅');
-          RED.notify('Авторизация успешна. Нажмите Add и затем Deploy.', { type: 'success' });
-        }).fail(function (xhr) {
-          const err = (xhr && xhr.responseJSON && xhr.responseJSON.error) || (xhr && xhr.responseText) || 'Ошибка submit';
-          RED.notify(err, { type: 'error' });
-        }).always(function () {
+        finishAuth({ silentPending: false }).always(function () {
           setBusy(false);
         });
+      });
+
+      $(window).on('focus.user-profile-golc-auth', function () {
+        if (activeMode === 'backend-code' && activeFlowId) {
+          finishAuth({ silentPending: true });
+        }
       });
 
       const currentUserId = $('#node-config-input-userId').val();
       $('#user-profile-golc-result').text(currentUserId ? `Уже авторизован ✅ ${currentUserId}` : 'Нет данных');
       $('#user-profile-golc-open-btn').prop('disabled', true);
       renderBackendHints();
+      this.oneditsave = function () {
+        stopAutoFinishPolling();
+        $(window).off('focus.user-profile-golc-auth');
+      };
+      this.oneditcancel = function () {
+        stopAutoFinishPolling();
+        $(window).off('focus.user-profile-golc-auth');
+      };
     }
   });
 </script>
@@ -215,7 +271,7 @@
     <div class="form-tips" style="margin-bottom:8px;">Текущий код: <b id="user-profile-golc-current-code">—</b></div>
   </div>
   <div class="form-tips" style="margin-bottom:12px; color:#555;">
-    Если пользователя ещё нет, его удобно зарегистрировать прямо здесь: нажми <b>Yandex Authentication</b>, подтверди вход и затем нажми <b>Submit</b>.
+    Если пользователя ещё нет, его удобно зарегистрировать прямо здесь: нажми <b>Yandex Authentication</b>, затем <b>Открыть Яндекс</b>, подтверди вход в Яндексе — backend распознает или создаст пользователя, а данные подтянутся сами. <b>Submit</b> остаётся как fallback.
   </div>
   <div class="form-tips" style="margin-bottom:12px; color:#555;">
     Для live-регистрации устройств проверь, что здесь сохранён <b>реальный internal token</b>. Публичный backend URL тоже поддерживается, если на backend настроен внутренний proxy-маршрут `/internal/*`.

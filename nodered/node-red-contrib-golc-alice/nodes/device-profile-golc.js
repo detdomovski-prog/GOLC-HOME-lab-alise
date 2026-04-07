@@ -1,7 +1,12 @@
+// GET COMMENT 1.1.30:
+// Эта версия фиксирует возврат к hosted/user-runtime-proxy схеме.
+// Подробная памятка по авторизации и регистрации устройств: `f:\proekttt\skecch\GOLCHOMElab\reliiz\1.1.30.md`.
 const axios = require('axios');
 
 const runtimeDevices = new Map();
 let runtimeEndpointRegistered = false;
+const DEFAULT_PUBLIC_AUTH_BACKEND_URL = 'https://alice.golchomelab.kz';
+const DEFAULT_PENDING_POLL_INTERVAL_MS = 500;
 
 function normalizeUrl(input) {
   return String(input || '').trim().replace(/\/$/, '');
@@ -9,6 +14,52 @@ function normalizeUrl(input) {
 
 function delay(ms) {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function pickFirstValue(...values) {
+  for (const value of values) {
+    const normalized = String(value || '').trim();
+    if (normalized) {
+      return normalized;
+    }
+  }
+
+  return '';
+}
+
+function resolveHostedRuntimeBackendUrl() {
+  return normalizeUrl(
+    pickFirstValue(
+      process.env.GOLC_AUTH_BACKEND_URL,
+      process.env.PUBLIC_AUTH_BACKEND_URL,
+      process.env.PUBLIC_BACKEND_URL,
+      process.env.GOLC_BACKEND_URL,
+      process.env.BACKEND_URL,
+      process.env.SMART_HOME_URL,
+      process.env.AUTH_BACKEND_URL,
+      process.env.OAUTH_BACKEND_URL,
+      process.env.YANDEX_BRIDGE_URL,
+      DEFAULT_PUBLIC_AUTH_BACKEND_URL
+    )
+  );
+}
+
+function resolvePendingPollIntervalMs() {
+  const configuredValue = Number(
+    pickFirstValue(
+      process.env.GOLC_PENDING_POLL_INTERVAL_MS,
+      process.env.PENDING_ACTIONS_POLL_INTERVAL_MS,
+      process.env.PENDING_POLL_INTERVAL_MS,
+      process.env.GOLC_PENDING_ACTION_POLL_MS,
+      DEFAULT_PENDING_POLL_INTERVAL_MS
+    )
+  );
+
+  if (!Number.isFinite(configuredValue)) {
+    return DEFAULT_PENDING_POLL_INTERVAL_MS;
+  }
+
+  return Math.min(5000, Math.max(250, Math.round(configuredValue)));
 }
 
 const knownPlaceholderTokens = new Set([
@@ -27,12 +78,13 @@ function getBackendConfigWarnings(backend) {
   const config = backend || {};
   const url = normalizeUrl(config.url);
   const token = String(config.token || '').trim();
+  const accessToken = String(config.accessToken || '').trim();
 
   if (!url) {
     warnings.push('Не задан backendUrl.');
   }
 
-  if (!token) {
+  if (!token && !accessToken) {
     warnings.push('Не задан internalToken.');
   } else if (knownPlaceholderTokens.has(token)) {
     warnings.push(`Используется placeholder internalToken (${token}).`);
@@ -41,10 +93,7 @@ function getBackendConfigWarnings(backend) {
   return warnings;
 }
 
-const pendingActionPollIntervalMs = Math.max(
-  200,
-  Number(process.env.GOLC_PENDING_ACTION_POLL_MS || 500) || 500
-);
+const pendingActionPollIntervalMs = resolvePendingPollIntervalMs();
 
 function resolveRuntimeToken(req) {
   const authHeader = String((req.headers && req.headers.authorization) || '').trim();
@@ -63,10 +112,7 @@ module.exports = function (RED) {
       const allowedTokens = [
         process.env.NODERED_TOKEN,
         process.env.INTERNAL_TOKEN,
-        process.env.INTERNAL_AUTH_TOKEN,
-        'local-internal-token',
-        'test-token',
-        'alice-oauth-token-valid'
+        process.env.INTERNAL_AUTH_TOKEN
       ].map((item) => String(item || '').trim()).filter(Boolean);
 
       const token = resolveRuntimeToken(req);
@@ -155,8 +201,19 @@ module.exports = function (RED) {
       return ownerId ? { 'X-Owner-Id': ownerId } : {};
     };
 
+    this.getAuthInfo = () => userProfile && typeof userProfile.getAuthInfo === 'function'
+      ? userProfile.getAuthInfo()
+      : {
+          accessToken: (userProfile && userProfile.credentials && userProfile.credentials.accessToken) || '',
+          userId: (userProfile && userProfile.credentials && userProfile.credentials.userId) || ''
+        };
+
     this.getBackendConfig = () => {
       const localCredentials = this.credentials || {};
+      const authInfo = this.getAuthInfo();
+      const runtimeApiConfig = userProfile && typeof userProfile.getRuntimeApiConfig === 'function'
+        ? userProfile.getRuntimeApiConfig()
+        : null;
       const userBackend = userProfile && typeof userProfile.getBackendConfig === 'function'
         ? userProfile.getBackendConfig()
         : {
@@ -164,11 +221,85 @@ module.exports = function (RED) {
             token: (userProfile && userProfile.credentials && userProfile.credentials.internalToken) || ''
           };
 
-      const url = String(localCredentials.backendUrl || userBackend.url || 'http://localhost:3000').replace(/\/$/, '');
-      const token = String(localCredentials.internalToken || userBackend.token || 'local-internal-token');
-      lastKnownBackendConfig = { url, token };
+      const url = String(localCredentials.backendUrl || userBackend.url || '').replace(/\/$/, '');
+      const token = String(localCredentials.internalToken || userBackend.token || '').trim();
 
-      return { url, token };
+      if (url && token) {
+        lastKnownBackendConfig = {
+          mode: 'internal',
+          url,
+          token,
+          accessToken: String(authInfo.accessToken || '').trim(),
+          ownerId: String(authInfo.userId || '').trim()
+        };
+        return lastKnownBackendConfig;
+      }
+
+      if (runtimeApiConfig && runtimeApiConfig.mode === 'user-runtime-proxy' && runtimeApiConfig.url && runtimeApiConfig.accessToken) {
+        lastKnownBackendConfig = {
+          mode: 'user-runtime-proxy',
+          url: String(runtimeApiConfig.url || '').replace(/\/$/, ''),
+          token: '',
+          accessToken: String(runtimeApiConfig.accessToken || '').trim(),
+          ownerId: String(runtimeApiConfig.userId || '').trim()
+        };
+        return lastKnownBackendConfig;
+      }
+
+      const hostedUrl = resolveHostedRuntimeBackendUrl();
+      const accessToken = String(authInfo.accessToken || '').trim();
+      lastKnownBackendConfig = {
+        mode: accessToken && hostedUrl ? 'user-runtime-proxy' : 'missing',
+        url: url || hostedUrl,
+        token,
+        accessToken,
+        ownerId: String(authInfo.userId || '').trim()
+      };
+
+      return lastKnownBackendConfig;
+    };
+
+    const ensureBackendConfig = (backend) => {
+      const target = backend && typeof backend === 'object' ? backend : this.getBackendConfig();
+      if (!String(target.url || '').trim()) {
+        throw new Error('Backend URL is not configured in device-profile-golc');
+      }
+      if (target.mode === 'user-runtime-proxy') {
+        if (!String(target.accessToken || '').trim()) {
+          throw new Error('Access token is not configured in user-profile-golc');
+        }
+        return target;
+      }
+      if (!String(target.token || '').trim()) {
+        throw new Error('Internal token is not configured in device-profile-golc');
+      }
+      return target;
+    };
+
+    const buildBackendHeaders = (backend, extraHeaders) => {
+      const target = ensureBackendConfig(backend);
+      if (target.mode === 'user-runtime-proxy') {
+        return {
+          Authorization: `Bearer ${target.accessToken}`,
+          ...this.getOwnerHeaders(),
+          ...(extraHeaders || {})
+        };
+      }
+
+      return {
+        'X-Internal-Token': target.token,
+        ...this.getOwnerHeaders(),
+        ...(extraHeaders || {})
+      };
+    };
+
+    const buildBackendUrl = (backend, internalPath, proxyPath) => {
+      const target = ensureBackendConfig(backend);
+      if (target.mode === 'user-runtime-proxy') {
+        return `${target.url}${proxyPath}`;
+      }
+
+      return `${target.url}${internalPath}`;
     };
 
     this.getRuntimeConfig = () => {
@@ -187,7 +318,7 @@ module.exports = function (RED) {
         || process.env.INTERNAL_AUTH_TOKEN
         || localCredentials.internalToken
         || (userProfile && userProfile.credentials && userProfile.credentials.internalToken)
-        || 'local-internal-token'
+        || ''
       ).trim();
 
       return { url, token };
@@ -337,15 +468,12 @@ module.exports = function (RED) {
       pendingPollActive = true;
 
       try {
-        const backend = this.getBackendConfig();
+        const backend = ensureBackendConfig(this.getBackendConfig());
         const response = await axios.request({
           timeout: 5000,
           method: 'GET',
-          url: `${backend.url}/internal/devices/${encodeURIComponent(this.getDeviceId())}/pending-actions`,
-          headers: {
-            'X-Internal-Token': backend.token,
-            ...this.getOwnerHeaders()
-          }
+          url: buildBackendUrl(backend, `/internal/devices/${encodeURIComponent(this.getDeviceId())}/pending-actions`, `/api/runtime/devices/${encodeURIComponent(this.getDeviceId())}/pending-actions`),
+          headers: buildBackendHeaders(backend)
         });
 
         const payload = response && response.data && response.data.payload ? response.data.payload : {};
@@ -431,11 +559,8 @@ module.exports = function (RED) {
       return axios.request({
         timeout: 10000,
         method: 'DELETE',
-        url: `${backend.url}/internal/registry/devices/${encodeURIComponent(deviceId)}`,
-        headers: {
-          'X-Internal-Token': backend.token,
-          ...this.getOwnerHeaders(ownerId)
-        }
+        url: buildBackendUrl(backend, `/internal/registry/devices/${encodeURIComponent(deviceId)}`, `/api/runtime/registry/devices/${encodeURIComponent(deviceId)}`),
+        headers: buildBackendHeaders(backend, this.getOwnerHeaders(ownerId))
       }).catch((error) => {
         if (error && error.response && error.response.status === 404) {
           return { status: 404, data: { ok: true } };
@@ -449,7 +574,7 @@ module.exports = function (RED) {
         return null;
       }
 
-      const backend = this.getBackendConfig();
+      const backend = ensureBackendConfig(this.getBackendConfig());
       const runtime = this.getRuntimeConfig();
       const device = buildDeviceDefinition();
       const ownerId = this.getOwnerId();
@@ -477,24 +602,20 @@ module.exports = function (RED) {
             ? await axios.request({
                 timeout: 10000,
                 method: 'POST',
-                url: `${backend.url}/internal/registry/devices`,
-                headers: {
+                url: buildBackendUrl(backend, '/internal/registry/devices', '/api/runtime/registry/devices'),
+                headers: buildBackendHeaders(backend, {
                   'content-type': 'application/json',
-                  'X-Internal-Token': backend.token,
-                  ...this.getOwnerHeaders(),
                   ...(runtime.url ? { 'X-Runtime-Url': runtime.url } : {}),
-                  ...(runtime.token ? { 'X-Runtime-Token': runtime.token } : {})
-                },
+                  ...(runtime.token ? { 'X-Runtime-Token': runtime.token } : {}),
+                  ...(backend.mode === 'user-runtime-proxy' ? { 'X-Owner-Id': this.getOwnerId() } : {})
+                }),
                 data: { devices: [device] }
               })
             : await axios.request({
                 timeout: 10000,
                 method: 'DELETE',
-                url: `${backend.url}/internal/registry/devices/${encodeURIComponent(device.id)}`,
-                headers: {
-                  'X-Internal-Token': backend.token,
-                  ...this.getOwnerHeaders(this.getOwnerId() || lastKnownOwnerId)
-                }
+                url: buildBackendUrl(backend, `/internal/registry/devices/${encodeURIComponent(device.id)}`, `/api/runtime/registry/devices/${encodeURIComponent(device.id)}`),
+                headers: buildBackendHeaders(backend, this.getOwnerHeaders(this.getOwnerId() || lastKnownOwnerId))
               }).catch((error) => {
                 if (error && error.response && error.response.status === 404) {
                   return { status: 404, data: { ok: true } };
@@ -585,7 +706,7 @@ module.exports = function (RED) {
       if (isClosing) {
         return null;
       }
-      const backend = this.getBackendConfig();
+      const backend = ensureBackendConfig(this.getBackendConfig());
       const nextState = statePatch && typeof statePatch === 'object' ? statePatch : {};
       Object.assign(currentState, nextState);
 
@@ -593,12 +714,8 @@ module.exports = function (RED) {
         return await axios.request({
           timeout: 5000,
           method: 'POST',
-          url: `${backend.url}/internal/devices/${encodeURIComponent(this.getDeviceId())}/state`,
-          headers: {
-            'content-type': 'application/json',
-            'X-Internal-Token': backend.token,
-            ...this.getOwnerHeaders()
-          },
+          url: buildBackendUrl(backend, `/internal/devices/${encodeURIComponent(this.getDeviceId())}/state`, `/api/runtime/devices/${encodeURIComponent(this.getDeviceId())}/state`),
+          headers: buildBackendHeaders(backend, { 'content-type': 'application/json' }),
           data: { state: nextState }
         });
       } catch (error) {
@@ -612,12 +729,8 @@ module.exports = function (RED) {
           return axios.request({
             timeout: 5000,
             method: 'POST',
-            url: `${backend.url}/internal/devices/${encodeURIComponent(this.getDeviceId())}/state`,
-            headers: {
-              'content-type': 'application/json',
-              'X-Internal-Token': backend.token,
-              ...this.getOwnerHeaders()
-            },
+            url: buildBackendUrl(backend, `/internal/devices/${encodeURIComponent(this.getDeviceId())}/state`, `/api/runtime/devices/${encodeURIComponent(this.getDeviceId())}/state`),
+            headers: buildBackendHeaders(backend, { 'content-type': 'application/json' }),
             data: { state: nextState }
           });
         }

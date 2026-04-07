@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.1.30 (2026-04-07)
+
+### 👥 Multi-user hosted auth handshake restore
+
+- `user-profile-golc` снова сохраняет `runtime_access_token` как основной токен после `Yandex Authentication`;
+- `device-profile-golc` восстановлен в режим `user-runtime-proxy`, поэтому owner-scoped регистрация устройств может работать без ручного `internalToken`;
+- one-click/multi-user сценарий снова соответствует проектной схеме: пользователь авторизуется через Яндекс, backend распознаёт или создаёт его и автоматически возвращает данные в Node-RED.
+
+## 1.1.29 (2026-04-07)
+
+### 🔐 One-click Yandex auth restored
+
+- `user-profile-golc` снова подтягивает `accessToken` и `userId` автоматически после кнопки `Yandex Authentication` в hosted/backend-сценарии;
+- `golc-auth-easy` приведён к тому же one-click UX: окно Яндекса открывается сразу, а данные подтягиваются автоматически без ручного ввода `code`;
+- кнопка `Submit` и поле кода сохранены как fallback только для `device-code` сценария;
+- добавлен regression test `scripts/test-auth-one-click.js`, чтобы этот сценарий снова не ломался.
+
 ## 1.1.24 (2026-04-05)
 
 ### 🌐 Public-backend support cleanup
