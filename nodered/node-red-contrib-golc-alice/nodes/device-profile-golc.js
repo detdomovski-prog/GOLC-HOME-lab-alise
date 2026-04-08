@@ -2,6 +2,7 @@
 // Эта версия фиксирует возврат к hosted/user-runtime-proxy схеме.
 // Подробная памятка по авторизации и регистрации устройств: `f:\proekttt\skecch\GOLCHOMElab\reliiz\1.1.30.md`.
 const axios = require('axios');
+const { resolveResponseTimeoutMs } = require('./lib/auto-response-config');
 
 const runtimeDevices = new Map();
 let runtimeEndpointRegistered = false;
@@ -739,23 +740,27 @@ module.exports = function (RED) {
       return queueDeviceDefinitionSync();
     };
 
-    this.updateState = async (statePatch) => {
+    this.updateState = async (statePatch, options) => {
       if (isClosing) {
         return null;
       }
       const backend = ensureBackendConfig(this.getBackendConfig());
       const nextState = statePatch && typeof statePatch === 'object' ? statePatch : {};
+      const timeoutMs = resolveResponseTimeoutMs(options && options.timeoutMs);
       Object.assign(currentState, nextState);
 
       try {
         return await axios.request({
-          timeout: 5000,
+          timeout: timeoutMs,
           method: 'POST',
           url: buildBackendUrl(backend, `/internal/devices/${encodeURIComponent(this.getDeviceId())}/state`, `/api/runtime/devices/${encodeURIComponent(this.getDeviceId())}/state`),
           headers: buildBackendHeaders(backend, { 'content-type': 'application/json' }),
           data: { state: nextState }
         });
       } catch (error) {
+        if (error && (error.code === 'ECONNABORTED' || /timeout/i.test(String(error.message || '')))) {
+          throw new Error('TIMEOUT');
+        }
         const statusCode = error && error.response ? error.response.status : 0;
         if (statusCode === 401) {
           node.status({ fill: 'red', shape: 'ring', text: '401 backend token' });

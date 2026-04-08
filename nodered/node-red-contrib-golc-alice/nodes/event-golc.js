@@ -28,6 +28,7 @@ const https = require('https');
 const { createCheckpointController, normalizeCheckpointMeta } = require('./lib/checkpoint');
 const { createAutoConfirmScheduler } = require('./lib/auto-confirm');
 const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
+const { resolveResponseTimeoutMs } = require('./lib/auto-response-config');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -87,6 +88,7 @@ module.exports = function (RED) {
     node.instance   = config.instance || 'button';
     node.events     = config.events   || [];
     node.alwaysSuccess = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    node.responseTimeoutMs = resolveResponseTimeoutMs(config.responseTimeoutMs);
     const checkpoint = createCheckpointController(node, {
       compare: (left, right) => String(left || '').trim() === String(right || '').trim()
     });
@@ -95,7 +97,7 @@ module.exports = function (RED) {
         if (profile && typeof profile.updateState === 'function') {
           const state = {};
           state[node.instance] = expectedState;
-          await profile.updateState(state);
+          await profile.updateState(state, { timeoutMs: node.responseTimeoutMs });
         }
       },
       getLabel: () => resolveDeviceId({})
@@ -227,12 +229,12 @@ module.exports = function (RED) {
 
         const url = `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`;
         const response = profile && typeof profile.updateState === 'function'
-          ? await profile.updateState(state)
+          ? await profile.updateState(state, { timeoutMs: node.responseTimeoutMs })
           : await requestJson(
             'POST', url,
             { 'X-Internal-Token': backend.token },
             { state },
-            2000
+            node.responseTimeoutMs
           );
 
         node.status({ fill: 'green', shape: 'dot', text: `${node.instance}: ${val}` });
@@ -247,7 +249,7 @@ module.exports = function (RED) {
                 'POST', url,
                 { 'X-Internal-Token': backend.token },
                 { state: nullState },
-                2000
+                node.responseTimeoutMs
               );
               node.status({ fill: 'green', shape: 'dot', text: '' });
             } catch (err) {

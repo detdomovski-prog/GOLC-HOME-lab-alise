@@ -27,6 +27,7 @@
 
 const { createCheckpointController, normalizeCheckpointMeta } = require('./lib/checkpoint');
 const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
+const { resolveResponseTimeoutMs } = require('./lib/auto-response-config');
 
 const backendAutoConfirmDelayMs = Math.max(
   200,
@@ -54,6 +55,7 @@ module.exports = function (RED) {
 
     node.splitButton  = config.splitButton  === true || config.splitButton  === 'true';
     node.alwaysSuccess = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    node.responseTimeoutMs = resolveResponseTimeoutMs(config.responseTimeoutMs);
     let pendingAutoConfirm = null;
     const checkpoint = createCheckpointController(node, {
       compare: (left, right) => !!left === !!right
@@ -82,7 +84,7 @@ module.exports = function (RED) {
 
           try {
             if (profile && typeof profile.updateState === 'function') {
-              await profile.updateState({ on: nextState });
+              await profile.updateState({ on: nextState }, { timeoutMs: node.responseTimeoutMs });
             }
             node.status({ fill: 'yellow', shape: 'ring', text: 'авто-подтверждение Алисе' });
           } catch (error) {
@@ -182,7 +184,7 @@ module.exports = function (RED) {
         if (node.splitButton) {
           commandValue = true;
           response = profile && typeof profile.updateState === 'function'
-            ? await profile.updateState({ button_pressed: true })
+            ? await profile.updateState({ button_pressed: true }, { timeoutMs: node.responseTimeoutMs })
             : { status: 200, data: { status: 'ok' } };
           node.status({ fill: 'green', shape: 'dot', text: 'нажато' });
         } else {
@@ -218,7 +220,7 @@ module.exports = function (RED) {
           }
 
           response = profile && typeof profile.updateState === 'function'
-            ? await profile.updateState({ on: onOff })
+            ? await profile.updateState({ on: onOff }, { timeoutMs: node.responseTimeoutMs })
             : { status: 200, data: { status: 'ok' } };
           node.status({ fill: 'green', shape: 'dot', text: onOff ? 'вкл' : 'выкл' });
           commandValue = onOff;
@@ -234,7 +236,7 @@ module.exports = function (RED) {
 
       } catch (err) {
         if (err.message === 'TIMEOUT' && node.alwaysSuccess) {
-          // Response-режим: устройство не ответило за 2 сек → авто-подтверждение
+          // Response-режим: устройство не ответило за заданный таймаут → авто-подтверждение
           node.status({ fill: 'yellow', shape: 'ring', text: 'авто-ответ Алисе' });
           const autoPayload = node.splitButton ? true : toBoolean(msg.command !== undefined ? msg.command : msg.payload);
           attachAliceAutoResponse(msg, {

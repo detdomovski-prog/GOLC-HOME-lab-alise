@@ -18,6 +18,7 @@
 const http = require('http');
 const https = require('https');
 const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
+const { resolveResponseTimeoutMs } = require('./lib/auto-response-config');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -94,6 +95,7 @@ module.exports = function (RED) {
     node.instance = config.instance || 'temperature';
     node.unit = config.unit || 'unit.temperature.celsius';
     node.alwaysSuccess = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    node.responseTimeoutMs = resolveResponseTimeoutMs(config.responseTimeoutMs);
 
     let currentValue = null;
     let lastUpdateTime = 0;
@@ -209,13 +211,13 @@ module.exports = function (RED) {
         state[node.instance] = roundedValue;
 
         const response = profile && typeof profile.updateState === 'function'
-          ? await profile.updateState(state)
+          ? await profile.updateState(state, { timeoutMs: node.responseTimeoutMs })
           : await requestJson(
             'POST',
             `${resolveBackend().url}/internal/devices/${encodeURIComponent(deviceId)}/state`,
             { 'X-Internal-Token': resolveBackend().token },
             { state },
-            2000
+            node.responseTimeoutMs
           );
 
         currentValue = roundedValue;

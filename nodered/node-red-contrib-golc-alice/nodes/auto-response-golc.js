@@ -1,7 +1,10 @@
+const { resolveAutoResponseDelayMs } = require('./lib/auto-response-config');
+
 module.exports = function (RED) {
   function AutoResponseGolcNode(config) {
     RED.nodes.createNode(this, config);
     const node = this;
+    node.responseDelayMs = resolveAutoResponseDelayMs(config.responseDelayMs);
 
     node.on('input', function (msg, send, done) {
       const sender = send || node.send.bind(node);
@@ -45,7 +48,7 @@ module.exports = function (RED) {
         if (done) {
           done();
         }
-      }, 120);
+      }, node.responseDelayMs);
     });
 
     node.on('close', function () {

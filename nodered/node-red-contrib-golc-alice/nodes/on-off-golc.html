@@ -7,7 +7,8 @@
       name:          { value: '' },
       deviceProfile: { value: '', type: 'device-profile-golc', required: true },
       splitButton:   { value: false },
-      alwaysSuccess: { value: true }
+      alwaysSuccess: { value: true },
+      responseTimeoutMs: { value: 2000 }
     },
     inputs:  1,
     outputs: 1,
@@ -41,13 +42,15 @@
 
       function syncResponseDesc() {
         const isAuto = $('#node-input-alwaysSuccess').prop('checked');
+        const timeoutMs = parseInt($('#node-input-responseTimeoutMs').val(), 10) || 2000;
+        const timeoutLabel = timeoutMs % 1000 === 0 ? (timeoutMs / 1000) + ' сек' : timeoutMs + ' мс';
         $('#golc-response-desc').text(
           isAuto
-            ? '⏱ Если устройство не ответит за 2 сек — Алисе будет отправлен авто-ответ "ОК"'
+            ? '⏱ Если устройство не ответит за ' + timeoutLabel + ' — Алисе будет отправлен авто-ответ "ОК"'
             : '⌛ Нода выдаёт команду в flow и ждёт подтверждение от устройства на входе.'
         );
       }
-      $('#node-input-alwaysSuccess').on('change', syncResponseDesc);
+      $('#node-input-alwaysSuccess, #node-input-responseTimeoutMs').on('change keyup', syncResponseDesc);
       syncResponseDesc();
     }
   });
@@ -81,6 +84,10 @@
       <input type="checkbox" id="node-input-alwaysSuccess" style="width:auto; margin-right:6px;">
       <i class="fa fa-check-circle"></i> Авто-ответ Алисе
     </label>
+  </div>
+  <div class="form-row">
+    <label for="node-input-responseTimeoutMs"><i class="fa fa-clock-o"></i> Таймаут</label>
+    <input type="number" id="node-input-responseTimeoutMs" min="500" max="4000" step="100">
   </div>
   <div class="form-row" style="margin-left:120px; margin-top:0;">
     <small id="golc-response-desc" style="color:#aaa;"></small>
@@ -134,7 +141,7 @@
 
   <h3>Авто-ответ Алисе (Response)</h3>
   <p>
-    Если устройство не ответило в течение <b>2 секунд</b>, нода автоматически
+    Если устройство не ответило в течение заданного таймаута, нода автоматически
     возвращает Алисе подтверждение успеха, чтобы навык не завис.
     Рекомендуется включить для медленных или ненадёжных устройств.
   </p>

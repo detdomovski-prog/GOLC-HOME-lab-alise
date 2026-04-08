@@ -31,7 +31,8 @@
       deviceProfile: { value: '', type: 'device-profile-golc', required: true },
       instance: { value: 'temperature', required: true },
       unit: { value: 'unit.temperature.celsius', required: true },
-      alwaysSuccess: { value: true }
+      alwaysSuccess: { value: true },
+      responseTimeoutMs: { value: 2000 }
     },
     inputs: 1,
     outputs: 1,
@@ -133,8 +134,12 @@
       <i class="fa fa-check-circle"></i> Авто-ответ Алисе
     </label>
   </div>
+  <div class="form-row">
+    <label for="node-input-responseTimeoutMs"><i class="fa fa-clock-o"></i> Таймаут</label>
+    <input type="number" id="node-input-responseTimeoutMs" min="500" max="4000" step="100">
+  </div>
   <div class="form-row" style="margin-left:120px; margin-top:-4px;">
-    <small style="color:#aaa;">Если устройство не ответит за 2 сек — Алисе отправится авто-подтверждение.</small>
+    <small style="color:#aaa;">Если устройство не ответит за заданный таймаут — Алисе отправится авто-подтверждение.</small>
   </div>
 </script>
 

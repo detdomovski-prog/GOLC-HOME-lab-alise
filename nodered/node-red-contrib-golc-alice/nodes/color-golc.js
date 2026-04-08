@@ -31,6 +31,7 @@ const https = require('https');
 const { createCheckpointController, normalizeCheckpointMeta, safeClone } = require('./lib/checkpoint');
 const { createAutoConfirmScheduler } = require('./lib/auto-confirm');
 const { normalizeBackendResult, attachAliceAutoResponse } = require('./lib/node-result');
+const { resolveResponseTimeoutMs } = require('./lib/auto-response-config');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
   return new Promise((resolve, reject) => {
@@ -94,6 +95,7 @@ module.exports = function (RED) {
     node.tempMax         = Math.min(9000, parseInt(config.tempMax) || 9000);
     node.scenes          = config.scenes || [];
     node.alwaysSuccess   = config.alwaysSuccess === true || config.alwaysSuccess === 'true';
+    node.responseTimeoutMs = resolveResponseTimeoutMs(config.responseTimeoutMs);
     const checkpoint = createCheckpointController(node, {
       compare: (left, right) => JSON.stringify(left) === JSON.stringify(right)
     });
@@ -115,7 +117,7 @@ module.exports = function (RED) {
         }
 
         if (Object.keys(state).length > 0) {
-          await profile.updateState(state);
+          await profile.updateState(state, { timeoutMs: node.responseTimeoutMs });
         }
       },
       getLabel: () => resolveDeviceId({})
@@ -414,13 +416,13 @@ module.exports = function (RED) {
 
         // Отправляем на бэкенд
         const response = profile && typeof profile.updateState === 'function'
-          ? await profile.updateState(stateToSend)
+          ? await profile.updateState(stateToSend, { timeoutMs: node.responseTimeoutMs })
           : await requestJson(
             'POST',
             `${backend.url}/internal/devices/${encodeURIComponent(deviceId)}/state`,
             { 'X-Internal-Token': backend.token },
             { state: stateToSend },
-            2000
+            node.responseTimeoutMs
           );
 
         node.status({ fill: 'green', shape: 'dot', text: displayText });

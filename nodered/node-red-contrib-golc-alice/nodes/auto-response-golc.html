@@ -2,7 +2,15 @@
   RED.nodes.registerType('auto-response-golc', {
     category: 'golchomelab',
     color: '#22c55e',
-    defaults: {},
+    defaults: {
+      responseDelayMs: {
+        value: 120,
+        validate: function (value) {
+          const numericValue = Number(value);
+          return Number.isFinite(numericValue) && numericValue >= 20 && numericValue <= 2000;
+        }
+      }
+    },
     inputs: 1,
     outputs: 2,
     icon: 'golc.png',
@@ -14,8 +22,12 @@
 </script>
 
 <script type="text/html" data-template-name="auto-response-golc">
+  <div class="form-row">
+    <label for="node-input-responseDelayMs"><i class="fa fa-clock-o"></i> Задержка</label>
+    <input type="number" id="node-input-responseDelayMs" min="20" max="2000" step="10">
+  </div>
   <div class="form-row" style="color:#666; line-height:1.5;">
-    Нода не требует настроек.<br>
+    Нода отправляет подтверждение с настраиваемой задержкой.<br>
     На вход принимает сообщение с <code>msg.golcCheckpoint.awaitingConfirmation</code>.<br>
     Выход 1 — команда <code>virtual-device-command</code>.<br>
     Выход 2 — подтверждение <code>virtual-device-feedback</code>.
@@ -23,12 +35,12 @@
 </script>
 
 <script type="text/html" data-help-name="auto-response-golc">
-  <p>Нода автоматического ответа без настроек.</p>
+  <p>Нода автоматического ответа с настраиваемой задержкой.</p>
 
   <h3>Как работает</h3>
   <p>
     Если во входящем сообщении есть <code>msg.golcCheckpoint.awaitingConfirmation</code>,
-    нода автоматически формирует два сообщения через небольшую задержку.
+    нода автоматически формирует два сообщения через заданную задержку в миллисекундах.
   </p>
 
   <h3>Выходы</h3>

@@ -7,7 +7,8 @@
       name:          { value: '' },
       deviceProfile: { value: '', type: 'device-profile-golc', required: true },
       instance:      { value: 'backlight', required: true },
-      alwaysSuccess: { value: true }
+      alwaysSuccess: { value: true },
+      responseTimeoutMs: { value: 2000 }
     },
     inputs:  1,
     outputs: 1,
@@ -86,8 +87,12 @@
       <i class="fa fa-check-circle"></i> Авто-ответ Алисе
     </label>
   </div>
+  <div class="form-row">
+    <label for="node-input-responseTimeoutMs"><i class="fa fa-clock-o"></i> Таймаут</label>
+    <input type="number" id="node-input-responseTimeoutMs" min="500" max="4000" step="100">
+  </div>
   <div class="form-row" style="margin-left:120px; margin-top:-4px;">
-    <small style="color:#aaa;">Если включено — будет авто-подтверждение через 2 сек. Если выключено — нода ждёт реальное подтверждение на входе.</small>
+    <small style="color:#aaa;">Если включено — будет авто-подтверждение через заданный таймаут. Если выключено — нода ждёт реальное подтверждение на входе.</small>
   </div>
 </script>
 
