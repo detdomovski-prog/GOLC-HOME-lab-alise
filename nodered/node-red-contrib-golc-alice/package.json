@@ -46,6 +46,7 @@
       "auto-response-golc": "nodes/auto-response-golc.js",
       "user-profile-golc": "nodes/user-profile-golc.js",
       "device-profile-golc": "nodes/device-profile-golc.js",
+      "ha-import-golc": "nodes/ha-import-golc.js",
       "on-off-golc": "nodes/on-off-golc.js",
       "range-golc": "nodes/range-golc.js",
       "toggle-golc": "nodes/toggle-golc.js",
