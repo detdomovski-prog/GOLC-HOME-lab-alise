@@ -407,6 +407,118 @@ function buildStatePatch(previousState, nextState) {
   return patch;
 }
 
+function buildHaServiceCall(domain, service, entityId, data) {
+  return {
+    domain,
+    service,
+    data: {
+      entity_id: entityId,
+      ...(data && typeof data === 'object' ? data : {})
+    }
+  };
+}
+
+function translatePendingActionToHaCalls(pendingAction, context) {
+  const safeContext = context && typeof context === 'object' ? context : {};
+  const statePatch = pendingAction && pendingAction.state && typeof pendingAction.state === 'object'
+    ? pendingAction.state
+    : {};
+  const entityId = normalizeEntityId(safeContext.entityId || '');
+  const domain = String(safeContext.domain || inferDomain(entityId) || '').trim();
+  const lastState = safeContext.lastState && typeof safeContext.lastState === 'object'
+    ? safeContext.lastState
+    : {};
+  const calls = [];
+
+  if (!entityId || !domain || Object.keys(statePatch).length < 1) {
+    return calls;
+  }
+
+  if (domain === 'light') {
+    const turnOnData = {};
+    let needsTurnOn = false;
+
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'brightness')) {
+      const brightness = Number(statePatch.brightness);
+      if (Number.isFinite(brightness)) {
+        turnOnData.brightness_pct = Math.max(0, Math.min(100, Math.round(brightness)));
+        needsTurnOn = true;
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'on')) {
+      if (statePatch.on) {
+        needsTurnOn = true;
+      } else {
+        calls.push(buildHaServiceCall('light', 'turn_off', entityId));
+      }
+    }
+
+    if (needsTurnOn) {
+      calls.push(buildHaServiceCall('light', 'turn_on', entityId, turnOnData));
+    }
+  } else if (domain === 'switch' || domain === 'input_boolean') {
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'on')) {
+      calls.push(buildHaServiceCall(domain, statePatch.on ? 'turn_on' : 'turn_off', entityId));
+    }
+  } else if (domain === 'media_player') {
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'on')) {
+      calls.push(buildHaServiceCall('media_player', statePatch.on ? 'turn_on' : 'turn_off', entityId));
+    }
+
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'volume')) {
+      const volume = Number(statePatch.volume);
+      if (Number.isFinite(volume)) {
+        calls.push(buildHaServiceCall('media_player', 'volume_set', entityId, {
+          volume_level: Math.max(0, Math.min(1, volume / 100))
+        }));
+      }
+    }
+
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'mute')) {
+      calls.push(buildHaServiceCall('media_player', 'volume_mute', entityId, {
+        is_volume_muted: !!statePatch.mute
+      }));
+    }
+  } else if (domain === 'climate') {
+    let nextHvacMode = '';
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'thermostat')) {
+      nextHvacMode = String(statePatch.thermostat || '').trim();
+    } else if (Object.prototype.hasOwnProperty.call(statePatch, 'on')) {
+      nextHvacMode = statePatch.on ? String(lastState.thermostat || 'heat').trim() : 'off';
+    }
+
+    if (nextHvacMode) {
+      calls.push(buildHaServiceCall('climate', 'set_hvac_mode', entityId, {
+        hvac_mode: nextHvacMode
+      }));
+    }
+
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'temperature')) {
+      const temperature = Number(statePatch.temperature);
+      if (Number.isFinite(temperature)) {
+        calls.push(buildHaServiceCall('climate', 'set_temperature', entityId, { temperature }));
+      }
+    }
+  } else if (domain === 'cover') {
+    if (Object.prototype.hasOwnProperty.call(statePatch, 'open')) {
+      const openValue = statePatch.open;
+      if (typeof openValue === 'boolean') {
+        calls.push(buildHaServiceCall('cover', openValue ? 'open_cover' : 'close_cover', entityId));
+      } else {
+        const position = Number(openValue);
+        if (Number.isFinite(position)) {
+          calls.push(buildHaServiceCall('cover', 'set_cover_position', entityId, {
+            position: Math.max(0, Math.min(100, Math.round(position)))
+          }));
+        }
+      }
+    }
+  }
+
+  return calls;
+}
+
 module.exports = {
   buildStatePatch,
   buildYandexMapping,
@@ -414,4 +526,5 @@ module.exports = {
   inferDomain,
   normalizeEntityId,
   resolveDeviceId,
+  translatePendingActionToHaCalls,
 };

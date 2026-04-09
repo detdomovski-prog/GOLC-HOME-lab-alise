@@ -6,7 +6,10 @@ const {
   buildStatePatch,
   buildYandexMapping,
   extractHaEntity,
+  inferDomain,
   normalizeEntityId,
+  resolveDeviceId,
+  translatePendingActionToHaCalls,
 } = require('./lib/ha-import-mapper');
 
 function requestJson(method, targetUrl, headers, body, timeoutMs) {
@@ -87,10 +90,18 @@ module.exports = function (RED) {
     node.backendUrl = String(config.backendUrl || 'http://localhost:3000').replace(/\/$/, '');
     node.internalToken = String(config.internalToken || 'local-internal-token').trim();
     node.autoRegister = config.autoRegister !== false && config.autoRegister !== 'false';
+    node.pollIntervalMs = Math.max(500, Number(config.pollIntervalMs || 1000) || 1000);
     node.responseTimeoutMs = Math.max(1000, Number(config.responseTimeoutMs || 10000) || 10000);
 
     let lastDeviceSignature = '';
     let lastState = {};
+    let pendingPollTimer = null;
+    let pendingPollActive = false;
+    let lastImportContext = {
+      entityId: node.entityId,
+      domain: inferDomain(node.entityId),
+      deviceId: resolveDeviceId(node.entityId, node.deviceId),
+    };
 
     function getBackendConfig() {
       if (profile && typeof profile.getBackendConfig === 'function') {
@@ -208,6 +219,92 @@ module.exports = function (RED) {
       return response;
     }
 
+    async function fetchPendingActions(deviceId) {
+      const backend = getBackendConfig();
+      if (!backend || !backend.url || !deviceId) {
+        return [];
+      }
+
+      const response = await requestJson(
+        'GET',
+        buildBackendUrl(
+          backend,
+          `/internal/devices/${encodeURIComponent(deviceId)}/pending-actions`,
+          `/api/runtime/devices/${encodeURIComponent(deviceId)}/pending-actions`
+        ),
+        buildBackendHeaders(backend),
+        null,
+        Math.min(node.responseTimeoutMs, 5000)
+      );
+
+      const payload = response && response.body && response.body.payload ? response.body.payload : {};
+      return Array.isArray(payload.actions) ? payload.actions : [];
+    }
+
+    async function pollPendingActions() {
+      if (pendingPollActive) {
+        return;
+      }
+
+      const deviceId = lastImportContext.deviceId || resolveDeviceId(node.entityId, node.deviceId);
+      if (!deviceId) {
+        return;
+      }
+
+      pendingPollActive = true;
+      try {
+        const actions = await fetchPendingActions(deviceId);
+        if (actions.length > 0) {
+          node.status({ fill: 'yellow', shape: 'dot', text: `actions ${actions.length}` });
+        }
+
+        actions.forEach((item) => {
+          const calls = translatePendingActionToHaCalls(item, {
+            entityId: lastImportContext.entityId || node.entityId,
+            domain: lastImportContext.domain || inferDomain(lastImportContext.entityId || node.entityId),
+            lastState,
+          });
+
+          calls.forEach((call) => {
+            node.send([
+              {
+                topic: `ha-import/${deviceId}/action`,
+                payload: call,
+                entity_id: call.data.entity_id,
+                ha: call,
+                yandexAction: item,
+                deviceId,
+              },
+              null
+            ]);
+          });
+        });
+      } catch (error) {
+        const message = String((error && error.message) || '');
+        if (!/404|TIMEOUT/i.test(message)) {
+          node.debug(`pending-actions poll failed: ${message}`);
+        }
+      } finally {
+        pendingPollActive = false;
+      }
+    }
+
+    function ensurePendingPoll() {
+      if (pendingPollTimer) {
+        return;
+      }
+
+      pendingPollTimer = setInterval(() => {
+        pollPendingActions().catch(() => null);
+      }, node.pollIntervalMs);
+
+      if (pendingPollTimer && typeof pendingPollTimer.unref === 'function') {
+        pendingPollTimer.unref();
+      }
+
+      pollPendingActions().catch(() => null);
+    }
+
     async function handleImport(msg, send, done) {
       const entity = extractHaEntity(msg, node.entityId);
       if (!entity) {
@@ -231,6 +328,11 @@ module.exports = function (RED) {
       const device = {
         ...mapped.device,
         ...(getBackendConfig().ownerId ? { ownerId: getBackendConfig().ownerId } : {})
+      };
+      lastImportContext = {
+        entityId: entity.entity_id,
+        domain: mapped.domain,
+        deviceId: device.id,
       };
 
       const signature = JSON.stringify(device);
@@ -276,6 +378,16 @@ module.exports = function (RED) {
         node.status({ fill: 'red', shape: 'ring', text: 'ошибка импорта' });
         done(error);
       }
+    });
+
+    ensurePendingPoll();
+
+    node.on('close', (removed, done) => {
+      if (pendingPollTimer) {
+        clearInterval(pendingPollTimer);
+        pendingPollTimer = null;
+      }
+      done();
     });
   }
 

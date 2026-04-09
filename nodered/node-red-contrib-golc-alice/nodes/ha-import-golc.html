@@ -12,6 +12,7 @@
       backendUrl: { value: 'http://localhost:3000' },
       internalToken: { value: 'local-internal-token' },
       autoRegister: { value: true },
+      pollIntervalMs: { value: 1000 },
       responseTimeoutMs: { value: 10000 }
     },
     inputs: 1,
@@ -70,6 +71,10 @@
   <div class="form-row">
     <label for="node-input-autoRegister">Auto register</label>
     <input type="checkbox" id="node-input-autoRegister" style="width:auto;" />
+  </div>
+  <div class="form-row">
+    <label for="node-input-pollIntervalMs">Poll ms</label>
+    <input type="number" id="node-input-pollIntervalMs" min="500" step="100" />
   </div>
   <div class="form-row">
     <label for="node-input-responseTimeoutMs">Timeout ms</label>
