@@ -27,6 +27,20 @@
 - `bootstrap-oauth.js` содержит дополнительную runtime-инициализацию env/fallback-переменных, то есть drift затрагивает не только путь запуска, но и поведение старта;
 - `/root/.pm2/dump.pm2` остаётся критической server-side точкой зависимости.
 
+## Что уже подготовлено для normalization
+
+В репозитории уже добавлены canonical startup artifacts:
+
+- `bootstrap-yandex-home.js`
+- `backend/oauth/bootstrap-oauth.js`
+- `backend/nodered-api/bootstrap-nodered-api.js`
+- `infra/systemd/pm2-root.service.d/override.conf`
+- `infra/pm2/ecosystem.st112.config.cjs`
+
+Также подготовлен отдельный rollout-plan:
+
+- `../2026-04-18-st112-startup-normalization-rollout-plan.md`
+
 ## Почему это важно
 
 Если серверная конфигурация начнёт расходиться с ожидаемой схемой проекта, то:
@@ -57,11 +71,11 @@
 
 ## Предлагаемый план снижения риска
 
-1. Подготовить repo-managed canonical bootstrap-файлы.
-2. Подготовить repo-managed canonical-вариант `pm2-root` override.
-3. Подготовить repo-managed способ пересборки `pm2` state без ручной магии вокруг `dump.pm2`.
-4. Только после этого выполнить controlled rollout startup-схемы на `st112`.
+1. Сверить canonical startup artifacts из repo с текущими server-side файлами.
+2. Выполнить controlled rollout по `../2026-04-18-st112-startup-normalization-rollout-plan.md`.
+3. Пересобрать `pm2` state из `infra/pm2/ecosystem.st112.config.cjs` и пересохранить `dump.pm2`.
+4. Подтвердить reboot без drift между repo и startup-схемой на сервере.
 
 ## На чём остановились
 
-Риск подтверждён отдельным audit-report; следующим практическим шагом нужно готовить canonical startup artifacts в репозитории и rollout-план для `st112`.
+Canonical startup artifacts и rollout-plan уже подготовлены в repo; следующий практический шаг — controlled rollout этой схемы на `st112`.

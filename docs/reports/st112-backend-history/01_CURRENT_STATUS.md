@@ -35,6 +35,13 @@
 - подтверждено, что рабочая схема восстановления зависит от `/root/.pm2/dump.pm2`;
 - подтверждено, что этих startup-артефактов в репозитории сейчас нет как canonical tracked files.
 
+## Startup normalization status
+
+- canonical startup artifacts уже добавлены в repo;
+- canonical `pm2-root` override уже добавлен в repo;
+- canonical PM2 ecosystem для `st112` уже добавлен в repo;
+- rollout на live `st112` ещё не выполнялся.
+
 ## Последний memory/swap audit
 
 - дата: `2026-04-18T10:13:04Z`;
@@ -54,4 +61,4 @@
 ## Следующая подтверждаемая задача
 
 - ближайшая operational-задача остаётся `OPEN-002` — выполнить ещё один steady-state замер после периода наблюдения и решить, можно ли закрывать риск;
-- следующей structural-задачей считается `OPEN-003` — подготовить canonical startup artifacts в repo и rollout-план для `st112`.
+- следующей structural-задачей считается `OPEN-003` — выполнить rollout canonical startup artifacts на `st112` и подтвердить reboot без drift.
