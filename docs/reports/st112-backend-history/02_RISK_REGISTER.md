@@ -4,7 +4,7 @@
 
 | ID | Статус | Риск | Кратко | Файл |
 | --- | --- | --- | --- | --- |
-| OPEN-002 | open | высокий | Аудит подтвердил узкий memory headroom и steady-state swap usage около `56MiB`; нужна mitigation-мера по ресурсам | `open-issues/OPEN-002-memory-pressure.md` |
+| OPEN-002 | open | высокий | Mitigation по ресурсам уже применён и подтверждён reboot-проверкой, но карточка остаётся открытой до дополнительного steady-state наблюдения | `open-issues/OPEN-002-memory-pressure.md` |
 | OPEN-003 | open | средний | Критическая схема старта зависит от server-side bootstrap-файлов и актуального PM2 dump | `open-issues/OPEN-003-runtime-drift-on-server.md` |
 
 ## Следующая задача в работе очереди
@@ -13,7 +13,7 @@
 
 ### Подготовленный следующий шаг
 
-- для `OPEN-002` уже оформлен runbook: `2026-04-18-ct112-ram-swap-change-runbook.md`.
+- для `OPEN-002` runbook уже выполнен по сути; следующий шаг — повторный steady-state audit после периода наблюдения.
 
 ## Закрытые замечания
 

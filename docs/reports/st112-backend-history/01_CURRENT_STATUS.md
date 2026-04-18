@@ -22,8 +22,9 @@
 
 ## Текущие ограничения
 
-- контейнер работает в очень тесной памяти (`256MiB RAM`);
-- по аудиту `2026-04-18` steady-state usage был около `108MiB RAM used`, `38MiB RAM free`, `147MiB available`, `56MiB swap used`;
+- исходный риск тесной памяти был зафиксирован на старом лимите `256MiB RAM / 256MiB swap`, но после mitigation лимиты подтверждены как `512MiB RAM / 1024MiB swap`;
+- по baseline-аудиту до mitigation steady-state usage был около `108MiB RAM used`, `38MiB RAM free`, `147MiB available`, `56MiB swap used`;
+- после verification-reboot подтверждено улучшение до `~208MiB free`, `~395MiB available`, `0 swap used` сразу после старта;
 - схема автозапуска зависит от server-side bootstrap-файлов и актуального `dump.pm2`.
 
 ## Последний memory/swap audit
@@ -33,6 +34,15 @@
 - крупнейшие RSS-процессы: `yandex-home` (`~46MiB`), `golc-oauth` (`~46MiB`), `PM2 daemon` (`~28MiB`), `pm2-logrotate` (`~25MiB`), `golc-nodered-api` (`~19MiB`);
 - локальные и внешний health-check во время аудита оставались успешными.
 
+## Последняя verification-проверка после увеличения ресурсов
+
+- дата: `2026-04-18`;
+- verification reboot дал новый `boot time`: `2026-04-18 10:30:18 UTC`;
+- лимиты подтверждены как `512MiB RAM` и `1024MiB swap`;
+- сразу после reboot: `~208MiB free`, `~395MiB available`, `0 swap used`;
+- `pm2-root.service` и весь backend-stack поднялись автоматически;
+- локальные и внешний health-check остались успешными.
+
 ## Следующая подтверждаемая задача
 
-- следующей operational-задачей считается `OPEN-002` — применить runbook `2026-04-18-ct112-ram-swap-change-runbook.md` и затем повторить замер.
+- следующей operational-задачей считается `OPEN-002` — выполнить ещё один steady-state замер после периода наблюдения и решить, можно ли закрывать риск.
