@@ -22,9 +22,17 @@
 
 ## Текущие ограничения
 
-- контейнер работает в очень тесной памяти (`256MiB RAM`, значимая загрузка swap);
+- контейнер работает в очень тесной памяти (`256MiB RAM`);
+- по аудиту `2026-04-18` steady-state usage был около `108MiB RAM used`, `38MiB RAM free`, `147MiB available`, `56MiB swap used`;
 - схема автозапуска зависит от server-side bootstrap-файлов и актуального `dump.pm2`.
+
+## Последний memory/swap audit
+
+- дата: `2026-04-18T10:13:04Z`;
+- `pm2-root.service` занимал около `124.9M` памяти;
+- крупнейшие RSS-процессы: `yandex-home` (`~46MiB`), `golc-oauth` (`~46MiB`), `PM2 daemon` (`~28MiB`), `pm2-logrotate` (`~25MiB`), `golc-nodered-api` (`~19MiB`);
+- локальные и внешний health-check во время аудита оставались успешными.
 
 ## Следующая подтверждаемая задача
 
-- следующей operational-задачей считается `OPEN-002` — анализ и снижение memory/swap pressure.
+- следующей operational-задачей считается `OPEN-002` — выбрать и применить mitigation для memory/swap pressure, затем повторить замер.

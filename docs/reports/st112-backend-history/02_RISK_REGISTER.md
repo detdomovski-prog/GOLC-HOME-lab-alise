@@ -4,7 +4,7 @@
 
 | ID | Статус | Риск | Кратко | Файл |
 | --- | --- | --- | --- | --- |
-| OPEN-002 | open | высокий | Контейнер работает в условиях очень тесной памяти и занятого swap | `open-issues/OPEN-002-memory-pressure.md` |
+| OPEN-002 | open | высокий | Аудит подтвердил узкий memory headroom и steady-state swap usage около `56MiB`; нужна mitigation-мера по ресурсам | `open-issues/OPEN-002-memory-pressure.md` |
 | OPEN-003 | open | средний | Критическая схема старта зависит от server-side bootstrap-файлов и актуального PM2 dump | `open-issues/OPEN-003-runtime-drift-on-server.md` |
 
 ## Следующая задача в работе очереди
