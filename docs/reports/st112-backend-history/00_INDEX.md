@@ -25,5 +25,7 @@
 - `02_RISK_REGISTER.md`
 - `open-issues/OPEN-001-reboot-validation.md`
 - `open-issues/OPEN-002-memory-pressure.md`
-- `open-issues/OPEN-003-runtime-drift-on-server.md`
 - `resolved/RESOLVED-2026-04-18-outage-recovery.md`
+- `resolved/RESOLVED-2026-04-18-03-startup-normalization.md`
+- `2026-04-18-st112-startup-normalization-rollout-plan.md`
+- `2026-04-18-st112-startup-normalization-verification.md`

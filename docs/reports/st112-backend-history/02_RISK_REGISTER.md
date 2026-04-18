@@ -5,7 +5,6 @@
 | ID | Статус | Риск | Кратко | Файл |
 | --- | --- | --- | --- | --- |
 | OPEN-002 | open | высокий | Mitigation по ресурсам уже применён и подтверждён reboot-проверкой, но карточка остаётся открытой до дополнительного steady-state наблюдения | `open-issues/OPEN-002-memory-pressure.md` |
-| OPEN-003 | open | средний | Canonical startup artifacts уже добавлены в repo, но live `st112` ещё не переведён на repo-managed startup normalization | `open-issues/OPEN-003-runtime-drift-on-server.md` |
 
 ## Следующая задача в работе очереди
 
@@ -21,6 +20,7 @@
 | --- | --- | --- | --- |
 | RESOLVED-2026-04-18-01 | resolved | Outage после reboot, цикл `pm2 resurrect`, переполнение логов, восстановление backend и автозапуска | `resolved/RESOLVED-2026-04-18-outage-recovery.md` |
 | RESOLVED-2026-04-18-02 | resolved | Подтверждён отдельный cold reboot validation: backend поднялся сам, без ручного recovery | `resolved/RESOLVED-2026-04-18-02-reboot-validation.md` |
+| RESOLVED-2026-04-18-03 | resolved | Startup normalization выполнен, `dump.pm2` переведён на canonical startup paths, reboot на новой схеме подтверждён | `resolved/RESOLVED-2026-04-18-03-startup-normalization.md` |
 
 ## Правило обновления
 
