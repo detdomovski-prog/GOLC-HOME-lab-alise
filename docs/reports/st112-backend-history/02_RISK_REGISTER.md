@@ -5,7 +5,7 @@
 | ID | Статус | Риск | Кратко | Файл |
 | --- | --- | --- | --- | --- |
 | OPEN-002 | open | высокий | Mitigation по ресурсам уже применён и подтверждён reboot-проверкой, но карточка остаётся открытой до дополнительного steady-state наблюдения | `open-issues/OPEN-002-memory-pressure.md` |
-| OPEN-003 | open | средний | Критическая схема старта зависит от server-side bootstrap-файлов и актуального PM2 dump | `open-issues/OPEN-003-runtime-drift-on-server.md` |
+| OPEN-003 | open | средний | Drift-аудит подтвердил, что startup-схема зависит от server-side `bootstrap-*.js`, `override.conf` и `dump.pm2`, которые не закреплены в repo | `open-issues/OPEN-003-runtime-drift-on-server.md` |
 
 ## Следующая задача в работе очереди
 

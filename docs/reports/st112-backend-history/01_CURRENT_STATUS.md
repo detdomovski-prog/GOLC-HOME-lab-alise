@@ -25,7 +25,15 @@
 - исходный риск тесной памяти был зафиксирован на старом лимите `256MiB RAM / 256MiB swap`, но после mitigation лимиты подтверждены как `512MiB RAM / 1024MiB swap`;
 - по baseline-аудиту до mitigation steady-state usage был около `108MiB RAM used`, `38MiB RAM free`, `147MiB available`, `56MiB swap used`;
 - после verification-reboot подтверждено улучшение до `~208MiB free`, `~395MiB available`, `0 swap used` сразу после старта;
-- схема автозапуска зависит от server-side bootstrap-файлов и актуального `dump.pm2`.
+- схема автозапуска зависит от server-side bootstrap-файлов, systemd override и актуального `dump.pm2`, которые сейчас не полностью закреплены в repo.
+
+## Последний runtime-drift audit
+
+- дата: `2026-04-18T10:35:17Z`;
+- подтверждено, что `yandex-home`, `golc-oauth`, `golc-nodered-api` стартуют через server-side `bootstrap-*.js`;
+- подтверждено, что `pm2-root.service` использует server-side `override.conf`;
+- подтверждено, что рабочая схема восстановления зависит от `/root/.pm2/dump.pm2`;
+- подтверждено, что этих startup-артефактов в репозитории сейчас нет как canonical tracked files.
 
 ## Последний memory/swap audit
 
@@ -45,4 +53,5 @@
 
 ## Следующая подтверждаемая задача
 
-- следующей operational-задачей считается `OPEN-002` — выполнить ещё один steady-state замер после периода наблюдения и решить, можно ли закрывать риск.
+- ближайшая operational-задача остаётся `OPEN-002` — выполнить ещё один steady-state замер после периода наблюдения и решить, можно ли закрывать риск;
+- следующей structural-задачей считается `OPEN-003` — подготовить canonical startup artifacts в repo и rollout-план для `st112`.
