@@ -42,6 +42,6 @@
 
 ## Связанные документы
 
-- `../open-issues/OPEN-001-reboot-validation.md`
 - `../01_CURRENT_STATUS.md`
 - `../02_RISK_REGISTER.md`
+- `../00_INDEX.md`
