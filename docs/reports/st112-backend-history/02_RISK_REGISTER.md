@@ -2,17 +2,15 @@
 
 ## Открытые замечания
 
-| ID | Статус | Риск | Кратко | Файл |
-| --- | --- | --- | --- | --- |
-| OPEN-002 | open | высокий | Mitigation по ресурсам уже применён и подтверждён reboot-проверкой, но карточка остаётся открытой до дополнительного steady-state наблюдения | `open-issues/OPEN-002-memory-pressure.md` |
+- на текущий момент отдельных открытых замечаний по backend `st112` не зафиксировано.
 
 ## Следующая задача в работе очереди
 
-- `OPEN-002` — приоритетная operational-задача для следующей сессии исправлений/проверок.
+- новых открытых задач в очереди сейчас нет.
 
 ### Подготовленный следующий шаг
 
-- для `OPEN-002` runbook уже выполнен по сути; следующий шаг — повторный steady-state audit после периода наблюдения.
+- следующая работа возможна уже как плановое наблюдение: периодический health-check, лог-контроль и повторные аудиты по необходимости.
 
 ## Закрытые замечания
 
@@ -21,6 +19,7 @@
 | RESOLVED-2026-04-18-01 | resolved | Outage после reboot, цикл `pm2 resurrect`, переполнение логов, восстановление backend и автозапуска | `resolved/RESOLVED-2026-04-18-outage-recovery.md` |
 | RESOLVED-2026-04-18-02 | resolved | Подтверждён отдельный cold reboot validation: backend поднялся сам, без ручного recovery | `resolved/RESOLVED-2026-04-18-02-reboot-validation.md` |
 | RESOLVED-2026-04-18-03 | resolved | Startup normalization выполнен, `dump.pm2` переведён на canonical startup paths, reboot на новой схеме подтверждён | `resolved/RESOLVED-2026-04-18-03-startup-normalization.md` |
+| RESOLVED-2026-04-18-04 | resolved | Memory/swap pressure снят: mitigation подтверждён reboot-проверкой и follow-up steady-state audit без swap usage | `resolved/RESOLVED-2026-04-18-04-memory-pressure-mitigated.md` |
 
 ## Правило обновления
 

@@ -17,13 +17,14 @@
 - дата: `2026-04-18`
 - host: `yandex-backend`
 - boot time: `2026-04-18 10:54:38 UTC`
-- тип проверки: `успешный reboot verification после startup normalization`
+- тип проверки: `успешный follow-up steady-state memory audit после mitigation`
 
 ## Текущие ограничения
 
-- исходный риск тесной памяти был зафиксирован на старом лимите `256MiB RAM / 256MiB swap`, но после mitigation лимиты подтверждены как `512MiB RAM / 1024MiB swap`;
+- исходный риск тесной памяти был зафиксирован на старом лимите `256MiB RAM / 256MiB swap`, но после mitigation и follow-up audit риск считается закрытым;
+- лимиты подтверждены как `512MiB RAM / 1024MiB swap`;
 - по baseline-аудиту до mitigation steady-state usage был около `108MiB RAM used`, `38MiB RAM free`, `147MiB available`, `56MiB swap used`;
-- после verification-reboot подтверждено улучшение до `~208MiB free`, `~395MiB available`, `0 swap used` сразу после старта;
+- follow-up steady-state audit спустя около `90` минут работы показал `~160MiB used`, `~45MiB free`, `~351MiB available`, `0 swap used`;
 - риск startup drift закрыт: схема автозапуска теперь закреплена canonical startup artifacts в repo и подтверждена reboot-проверкой на live `st112`.
 
 ## Последний runtime-drift audit
@@ -44,10 +45,13 @@
 
 ## Последний memory/swap audit
 
-- дата: `2026-04-18T10:13:04Z`;
-- `pm2-root.service` занимал около `124.9M` памяти;
-- крупнейшие RSS-процессы: `yandex-home` (`~46MiB`), `golc-oauth` (`~46MiB`), `PM2 daemon` (`~28MiB`), `pm2-logrotate` (`~25MiB`), `golc-nodered-api` (`~19MiB`);
-- локальные и внешний health-check во время аудита оставались успешными.
+- дата: `2026-04-18T12:25:34Z`;
+- `uptime -s` на момент замера: `2026-04-18 10:54:38 UTC`;
+- `free -m`: `512 total`, `160 used`, `45 free`, `351 available`;
+- `swap used`: `0`;
+- `pm2-root.service` (`MemoryCurrent`) занимал около `290631680` bytes;
+- крупнейшие RSS-процессы: `golc-oauth` (`~71MiB`), `yandex-home` (`~71MiB`), `pm2-logrotate` (`~66MiB`), `PM2 daemon` (`~61MiB`), `golc-nodered-api` (`~56MiB`);
+- локальные и внешний health-check во время follow-up audit оставались успешными.
 
 ## Последняя verification-проверка после увеличения ресурсов
 
@@ -60,5 +64,5 @@
 
 ## Следующая подтверждаемая задача
 
-- ближайшая operational-задача остаётся `OPEN-002` — выполнить ещё один steady-state замер после периода наблюдения и решить, можно ли закрывать риск;
-- структурный риск `OPEN-003` закрыт; следующей подтверждаемой задачей остаётся только наблюдение по `OPEN-002`.
+- на текущий момент отдельные открытые замечания по `st112` не подтверждены;
+- дальнейшие проверки можно выполнять уже как обычное operational-наблюдение, а не как незакрытый risk item.

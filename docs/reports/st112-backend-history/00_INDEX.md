@@ -24,8 +24,9 @@
 - `01_CURRENT_STATUS.md`
 - `02_RISK_REGISTER.md`
 - `open-issues/OPEN-001-reboot-validation.md`
-- `open-issues/OPEN-002-memory-pressure.md`
 - `resolved/RESOLVED-2026-04-18-outage-recovery.md`
 - `resolved/RESOLVED-2026-04-18-03-startup-normalization.md`
+- `resolved/RESOLVED-2026-04-18-04-memory-pressure-mitigated.md`
 - `2026-04-18-st112-startup-normalization-rollout-plan.md`
 - `2026-04-18-st112-startup-normalization-verification.md`
+- `2026-04-18-st112-memory-followup-steady-state-audit.md`
