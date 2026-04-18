@@ -4,19 +4,19 @@
 
 | ID | Статус | Риск | Кратко | Файл |
 | --- | --- | --- | --- | --- |
-| OPEN-001 | open | высокий | Нет отдельного подтверждённого cold reboot-теста после финальной стабилизации; это следующая задача в очереди | `open-issues/OPEN-001-reboot-validation.md` |
 | OPEN-002 | open | высокий | Контейнер работает в условиях очень тесной памяти и занятого swap | `open-issues/OPEN-002-memory-pressure.md` |
 | OPEN-003 | open | средний | Критическая схема старта зависит от server-side bootstrap-файлов и актуального PM2 dump | `open-issues/OPEN-003-runtime-drift-on-server.md` |
 
 ## Следующая задача в работе очереди
 
-- `OPEN-001` — приоритетная operational-задача для следующей сессии исправлений/проверок.
+- `OPEN-002` — приоритетная operational-задача для следующей сессии исправлений/проверок.
 
 ## Закрытые замечания
 
 | ID | Статус | Что было | Файл |
 | --- | --- | --- | --- |
 | RESOLVED-2026-04-18-01 | resolved | Outage после reboot, цикл `pm2 resurrect`, переполнение логов, восстановление backend и автозапуска | `resolved/RESOLVED-2026-04-18-outage-recovery.md` |
+| RESOLVED-2026-04-18-02 | resolved | Подтверждён отдельный cold reboot validation: backend поднялся сам, без ручного recovery | `resolved/RESOLVED-2026-04-18-02-reboot-validation.md` |
 
 ## Правило обновления
 
